@@ -2,5 +2,5 @@
   "name": "nudgemail",
   "private": true,
   "scripts": { "dev": "pnpm --parallel --filter @nudgemail/web --filter @nudgemail/extension dev", "build": "pnpm -r build", "lint": "pnpm -r lint", "typecheck": "pnpm -r typecheck", "format": "prettier --write ." },
-  "devDependencies": { "prettier": "^3.4.2", "typescript": "^5.7.2" }
+  "devDependencies": { "prettier": "^3.4.2" }
 }

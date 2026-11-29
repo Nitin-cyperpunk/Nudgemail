@@ -5,57 +5,127 @@ export interface GmailProfile {
   threadsTotal?: number;
 }
 
+export interface GmailThreadListItem { id?: string; }
+export interface GmailThreadListPage {
+  threads?: GmailThreadListItem[];
+  nextPageToken?: string;
+  resultSizeEstimate?: number;
+}
+
+export interface GmailMetadataHeader { name?: string; value?: string; }
+export interface GmailThreadMessageMetadata {
+  id?: string;
+  threadId?: string;
+  labelIds?: string[];
+  internalDate?: string;
+  payload?: { headers?: GmailMetadataHeader[] };
+}
+export interface GmailThreadMetadata {
+  id?: string;
+  messages?: GmailThreadMessageMetadata[];
+}
+
+export type GmailApiErrorReason = "unauthorized" | "forbidden" | "rate_limited" | "quota" | "network" | "unavailable" | "not_found" | "invalid_request" | "invalid_response";
+
 export class GmailApiError extends Error {
   public readonly status: number;
-  public readonly reason: "unauthorized" | "forbidden" | "rate_limited" | "quota" | "network" | "unavailable" | "invalid_response";
-  constructor(status: number, reason: "unauthorized" | "forbidden" | "rate_limited" | "quota" | "network" | "unavailable" | "invalid_response") {
+  public readonly reason: GmailApiErrorReason;
+  public readonly apiReason?: string;
+  constructor(status: number, reason: GmailApiErrorReason, apiReason?: string) {
     super(reason);
     this.status = status;
     this.reason = reason;
+    this.apiReason = apiReason;
     this.name = "GmailApiError";
   }
 }
 
-export async function getProfile(token: string, fetcher: typeof fetch = fetch): Promise<GmailProfile> {
+const API_ROOT = "https://gmail.googleapis.com/gmail/v1/users/me";
+export const THREAD_METADATA_HEADERS = [
+  "From", "To", "Cc", "Bcc", "Subject", "Date", "Message-ID",
+  "In-Reply-To", "References", "Auto-Submitted", "Precedence", "List-Id",
+] as const;
+const THREAD_METADATA_FIELDS = "id,messages(id,threadId,labelIds,internalDate,payload(headers))";
+
+interface GoogleErrorBody { error?: { status?: unknown; errors?: Array<{ reason?: unknown }> } }
+
+function classifyError(status: number, apiReason: string): GmailApiErrorReason {
+  if (status === 401) return "unauthorized";
+  if (status === 403 && /quota|dailylimit|resource_exhausted/.test(apiReason)) return "quota";
+  if ((status === 403 || status === 429) && /rate.?limit|user.?rate.?limit|backenderror/.test(apiReason)) return "rate_limited";
+  if (status === 403) return "forbidden";
+  if (status === 429) return "rate_limited";
+  if (status === 404) return "not_found";
+  if (status === 400) return "invalid_request";
+  if (status >= 500) return "unavailable";
+  return "invalid_response";
+}
+
+async function throwApiError(response: Response): Promise<never> {
+  let apiReason = "";
+  try {
+    const body = await response.json() as GoogleErrorBody;
+    const error = body?.error;
+    const values: string[] = [];
+    if (typeof error?.status === "string") values.push(error.status.toLowerCase());
+    if (Array.isArray(error?.errors)) {
+      for (const detail of error.errors) if (typeof detail?.reason === "string") values.push(detail.reason.toLowerCase());
+    }
+    apiReason = values.join(" ").slice(0, 120);
+  } catch { /* Use the status code when Google does not return JSON. */ }
+  throw new GmailApiError(response.status, classifyError(response.status, apiReason), apiReason || undefined);
+}
+
+async function fetchJson<T>(token: string, url: string, fetcher: typeof fetch, signal?: AbortSignal): Promise<T> {
   let response: Response;
   try {
-    response = await fetcher("https://gmail.googleapis.com/gmail/v1/users/me/profile", {
+    response = await fetcher(url, {
       method: "GET",
       headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+      ...(signal ? { signal } : {}),
     });
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) throw error;
     throw new GmailApiError(0, "network");
   }
-  if (!response.ok) {
-    const status = response.status;
-    let apiReason = "";
-    try {
-      const body: unknown = await response.json();
-      if (body && typeof body === "object") {
-        const error = (body as { error?: unknown }).error;
-        if (error && typeof error === "object") {
-          const detail = error as { status?: unknown; errors?: unknown };
-          if (typeof detail.status === "string") apiReason = detail.status.toLowerCase();
-          if (Array.isArray(detail.errors)) {
-            apiReason += ` ${detail.errors.flatMap((entry) => entry && typeof entry === "object" && typeof (entry as { reason?: unknown }).reason === "string" ? [(entry as { reason: string }).reason.toLowerCase()] : []).join(" ")}`;
-          }
-        }
-      }
-    } catch { /* Status codes still provide a safe fallback if the body is not JSON. */ }
-    const isQuota = /quota|dailylimit|resource_exhausted/.test(apiReason);
-    const isRateLimit = /rate.?limit|user.?rate.?limit|backenderror/.test(apiReason);
-    const reason = status === 401 ? "unauthorized" : status === 403 && isQuota ? "quota" : status === 403 && isRateLimit ? "rate_limited" : status === 403 ? "forbidden" : status === 429 ? "rate_limited" : status >= 500 ? "unavailable" : "invalid_response";
-    throw new GmailApiError(status, reason);
-  }
-  let value: unknown;
-  try { value = await response.json(); } catch { throw new GmailApiError(response.status, "invalid_response"); }
-  if (!value || typeof value !== "object") throw new GmailApiError(response.status, "invalid_response");
-  const profile = value as Record<string, unknown>;
-  if (typeof profile.emailAddress !== "string" || typeof profile.historyId !== "string") throw new GmailApiError(response.status, "invalid_response");
-  return {
-    emailAddress: profile.emailAddress,
-    historyId: profile.historyId,
-    ...(typeof profile.messagesTotal === "number" ? { messagesTotal: profile.messagesTotal } : {}),
-    ...(typeof profile.threadsTotal === "number" ? { threadsTotal: profile.threadsTotal } : {}),
-  };
+  if (!response.ok) return throwApiError(response);
+  try {
+    const value: unknown = await response.json();
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid_response");
+    return value as T;
+  } catch { throw new GmailApiError(response.status, "invalid_response"); }
+}
+
+export function getProfile(token: string, fetcher: typeof fetch = fetch): Promise<GmailProfile> {
+  return fetchJson<GmailProfile>(token, `${API_ROOT}/profile`, fetcher).then((profile) => {
+    if (typeof profile.emailAddress !== "string" || !profile.emailAddress || typeof profile.historyId !== "string") throw new GmailApiError(200, "invalid_response");
+    return profile;
+  });
+}
+
+export function listThreads(token: string, options: {
+  query: string;
+  maxResults?: number;
+  pageToken?: string;
+  signal?: AbortSignal;
+  fetcher?: typeof fetch;
+}): Promise<GmailThreadListPage> {
+  const params = new URLSearchParams({ q: options.query, maxResults: String(Math.min(100, Math.max(1, options.maxResults ?? 50))), fields: "threads(id),nextPageToken,resultSizeEstimate" });
+  if (options.pageToken) params.set("pageToken", options.pageToken);
+  return fetchJson<GmailThreadListPage>(token, `${API_ROOT}/threads?${params}`, options.fetcher ?? fetch, options.signal).then((page) => {
+    if (page.threads !== undefined && !Array.isArray(page.threads)) throw new GmailApiError(200, "invalid_response");
+    if (page.nextPageToken !== undefined && typeof page.nextPageToken !== "string") throw new GmailApiError(200, "invalid_response");
+    if (page.resultSizeEstimate !== undefined && (typeof page.resultSizeEstimate !== "number" || !Number.isFinite(page.resultSizeEstimate))) throw new GmailApiError(200, "invalid_response");
+    return page;
+  });
+}
+
+export function getThreadMetadata(token: string, threadId: string, options: { signal?: AbortSignal; fetcher?: typeof fetch } = {}): Promise<GmailThreadMetadata> {
+  const params = new URLSearchParams({ format: "metadata", fields: THREAD_METADATA_FIELDS });
+  for (const header of THREAD_METADATA_HEADERS) params.append("metadataHeaders", header);
+  const url = `${API_ROOT}/threads/${encodeURIComponent(threadId)}?${params}`;
+  return fetchJson<GmailThreadMetadata>(token, url, options.fetcher ?? fetch, options.signal).then((thread) => {
+    if (thread.messages !== undefined && !Array.isArray(thread.messages)) throw new GmailApiError(200, "invalid_response");
+    return thread;
+  });
 }

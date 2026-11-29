@@ -76,6 +76,12 @@ test("missing OAuth configuration fails before requesting a token", async () => 
   assert.equal(calls.length, 0);
 });
 
+test("refuses an OAuth manifest that contains extra Gmail scopes", async () => {
+  globalThis.chrome.runtime.getManifest = () => ({ oauth2: { ...oauth.oauth2, scopes: [...oauth.oauth2.scopes, "https://www.googleapis.com/auth/gmail.send"] } });
+  await assert.rejects(connectGmail(), /oauth_configuration_missing/);
+  assert.equal(calls.length, 0);
+});
+
 test("maps a cancelled Google authorization to a readable cancellation", async () => {
   globalThis.chrome.identity.getAuthToken = async () => { throw new Error("User cancelled the authorization flow"); };
   await assert.rejects(connectGmail(), /authorization_cancelled/);

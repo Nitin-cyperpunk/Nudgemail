@@ -6,7 +6,7 @@ NudgeMail is a local-first follow-up assistant. The website explains the product
 
 - `apps/web` — Next.js marketing site, product story, and policy pages.
 - `apps/extension` — independently buildable Manifest V3 React extension.
-- `packages/shared` — small set of shared preference types and defaults.
+- Extension settings and Gmail account types live in `apps/extension/src/types`.
 - `docs/BRAND.md` — identity and writing guidance.
 
 ## Run locally

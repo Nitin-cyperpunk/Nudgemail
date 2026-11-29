@@ -1,4 +1,4 @@
-import type { ConnectedGmailAccount, LocalSettings } from "@nudgemail/shared";
+import type { ConnectedGmailAccount, LocalSettings } from "../../types/settings.ts";
 import { GmailApiError, getProfile, type GmailProfile } from "../gmail/client.ts";
 import { readSettings, saveSettings, updateAccount } from "../storage/settings.ts";
 
@@ -16,7 +16,8 @@ function chromeApis(): { identity: IdentityApi; runtime: RuntimeApi } {
 
 function oauthReady(runtime: RuntimeApi): boolean {
   const config = runtime.getManifest().oauth2;
-  return Boolean(config?.client_id && config.client_id.endsWith(".apps.googleusercontent.com") && config.scopes?.includes("https://www.googleapis.com/auth/gmail.readonly"));
+  const readonlyScope = "https://www.googleapis.com/auth/gmail.readonly";
+  return Boolean(config?.client_id && config.client_id.endsWith(".apps.googleusercontent.com") && config.scopes?.length === 1 && config.scopes[0] === readonlyScope);
 }
 
 async function acquire(interactive: boolean): Promise<string> {
@@ -44,20 +45,29 @@ function toAccount(profile: GmailProfile, previous?: ConnectedGmailAccount, now 
   };
 }
 
-async function profileWithSingleRefresh(interactive: boolean): Promise<GmailProfile> {
+async function markAccountNeedsReconnect(): Promise<void> {
+  const settings = await readSettings();
+  if (settings.account) await updateAccount({ ...settings.account, status: "needs_reconnect" });
+}
+
+export async function withGmailToken<T>(request: (token: string) => Promise<T>, interactive = false): Promise<T> {
   const { identity } = chromeApis();
   let token = await acquire(interactive);
-  try { return await getProfile(token); }
+  try { return await request(token); }
   catch (error) {
     if (!(error instanceof GmailApiError) || error.status !== 401) throw error;
     await identity.removeCachedAuthToken({ token });
     token = await acquire(false);
-    return getProfile(token);
+    try { return await request(token); }
+    catch (retryError) {
+      if (retryError instanceof GmailApiError && retryError.status === 401) await markAccountNeedsReconnect();
+      throw retryError;
+    }
   }
 }
 
 export async function connectGmail(): Promise<ConnectedGmailAccount> {
-  const profile = await profileWithSingleRefresh(true);
+  const profile = await withGmailToken((token) => getProfile(token), true);
   const previous = (await readSettings()).account;
   const account = toAccount(profile, previous);
   await updateAccount(account);
@@ -66,7 +76,7 @@ export async function connectGmail(): Promise<ConnectedGmailAccount> {
 
 export async function getCachedGmailProfile(): Promise<GmailProfile> {
   try {
-    const profile = await profileWithSingleRefresh(false);
+    const profile = await withGmailToken((token) => getProfile(token));
     const previous = (await readSettings()).account;
     await updateAccount(toAccount(profile, previous));
     return profile;

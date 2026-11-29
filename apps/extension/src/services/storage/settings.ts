@@ -1,11 +1,11 @@
-import { DEFAULT_PREFERENCES, INITIAL_SCAN_DAYS, REMINDER_AFTER_DAYS, type LocalSettings, type UserPreferences } from "@nudgemail/shared";
+import { DEFAULT_PREFERENCES, INITIAL_SCAN_DAYS, REMINDER_AFTER_DAYS, type LocalSettings, type UserPreferences } from "../../types/settings.ts";
 
-type StorageArea = { get: (keys: string[]) => Promise<Record<string, unknown>>; set: (items: Record<string, unknown>) => Promise<void> };
+export type LocalStorageArea = { get: (keys: string[]) => Promise<Record<string, unknown>>; set: (items: Record<string, unknown>) => Promise<void> };
 const STORAGE_KEY = "nudgemail.settings.v1";
 const localMemory = new Map<string, unknown>();
 
-function getArea(): StorageArea {
-  if (typeof chrome !== "undefined" && chrome.storage?.local) return chrome.storage.local as StorageArea;
+export function getLocalStorageArea(): LocalStorageArea {
+  if (typeof chrome !== "undefined" && chrome.storage?.local) return chrome.storage.local as LocalStorageArea;
   return {
     async get(keys) {
       return Object.fromEntries(keys.flatMap((key) => {
@@ -54,12 +54,12 @@ function validAccount(value: unknown): Pick<LocalSettings, "account"> {
 }
 
 export async function readSettings(): Promise<LocalSettings> {
-  try { return parse((await getArea().get([STORAGE_KEY]))[STORAGE_KEY]); }
+  try { return parse((await getLocalStorageArea().get([STORAGE_KEY]))[STORAGE_KEY]); }
   catch { return parse(undefined); }
 }
 
 export async function saveSettings(settings: LocalSettings): Promise<void> {
-  await getArea().set({ [STORAGE_KEY]: parse(settings) });
+  await getLocalStorageArea().set({ [STORAGE_KEY]: parse(settings) });
 }
 
 export async function updateAccount(account: LocalSettings["account"]): Promise<LocalSettings> {

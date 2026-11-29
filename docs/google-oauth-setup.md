@@ -31,9 +31,16 @@ An OAuth client ID cannot be repaired by changing the extension UI. If the exten
 
 ## Development testing vs. public launch
 
-In development, use the configured test-user list and expect Google’s unverified-app warnings or testing restrictions. A successful profile response proves the test configuration works; it does not mean Google has verified the product.
+In development, keep the OAuth app in testing and add the accounts used for tests as test users. Google documents that development, testing and staging projects generally do not need verification; a successful profile response proves only that the test configuration works, not that Google has verified the product.
 
-Before public Chrome Web Store distribution, complete Google’s OAuth verification requirements for the requested restricted Gmail scope and the applicable security assessment, if Google determines one is required. Provide accurate homepage, privacy policy, support and consent-screen details. Do not claim verification or compliance until Google confirms it. Re-check current Google requirements before launch because they can change.
+Google classifies `gmail.readonly` as a restricted scope because it can access Gmail messages and settings. A public production app generally needs restricted-scope OAuth verification unless an exception applies. Google requires a security assessment when restricted-scope data is stored on or transmitted through a third-party server; Phase 2 has no NudgeMail server, but review the current requirements again if the architecture or requested data changes. Use separate Google Cloud projects for development/testing and production, and provide accurate homepage, privacy policy, support and consent-screen details. Do not claim verification or compliance until Google confirms it. Requirements can change; check the current official guidance before launch.
+
+Official references:
+
+- [Chrome Identity API](https://developer.chrome.com/docs/extensions/reference/api/identity)
+- [Gmail API scope classifications](https://developers.google.com/workspace/gmail/api/auth/scopes)
+- [Restricted scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification)
+- [Gmail `users.getProfile` reference](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users/getProfile)
 
 ## What Phase 2 does
 
