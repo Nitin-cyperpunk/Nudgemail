@@ -28,7 +28,23 @@ export async function getProfile(token: string, fetcher: typeof fetch = fetch): 
   }
   if (!response.ok) {
     const status = response.status;
-    const reason = status === 401 ? "unauthorized" : status === 403 ? "forbidden" : status === 429 ? "rate_limited" : status >= 500 ? "unavailable" : "quota";
+    let apiReason = "";
+    try {
+      const body: unknown = await response.json();
+      if (body && typeof body === "object") {
+        const error = (body as { error?: unknown }).error;
+        if (error && typeof error === "object") {
+          const detail = error as { status?: unknown; errors?: unknown };
+          if (typeof detail.status === "string") apiReason = detail.status.toLowerCase();
+          if (Array.isArray(detail.errors)) {
+            apiReason += ` ${detail.errors.flatMap((entry) => entry && typeof entry === "object" && typeof (entry as { reason?: unknown }).reason === "string" ? [(entry as { reason: string }).reason.toLowerCase()] : []).join(" ")}`;
+          }
+        }
+      }
+    } catch { /* Status codes still provide a safe fallback if the body is not JSON. */ }
+    const isQuota = /quota|dailylimit|resource_exhausted/.test(apiReason);
+    const isRateLimit = /rate.?limit|user.?rate.?limit|backenderror/.test(apiReason);
+    const reason = status === 401 ? "unauthorized" : status === 403 && isQuota ? "quota" : status === 403 && isRateLimit ? "rate_limited" : status === 403 ? "forbidden" : status === 429 ? "rate_limited" : status >= 500 ? "unavailable" : "invalid_response";
     throw new GmailApiError(status, reason);
   }
   let value: unknown;

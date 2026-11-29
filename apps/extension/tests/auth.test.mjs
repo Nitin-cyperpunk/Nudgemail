@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { connectGmail, disconnectGmail, getCachedGmailProfile } from "../src/services/auth/google.ts";
+import { getProfile } from "../src/services/gmail/client.ts";
 import { readSettings, saveSettings } from "../src/services/storage/settings.ts";
 
 const local = new Map();
@@ -73,4 +74,22 @@ test("missing OAuth configuration fails before requesting a token", async () => 
   globalThis.chrome.runtime.getManifest = () => ({ oauth2: undefined });
   await assert.rejects(connectGmail(), /oauth_configuration_missing/);
   assert.equal(calls.length, 0);
+});
+
+test("maps a cancelled Google authorization to a readable cancellation", async () => {
+  globalThis.chrome.identity.getAuthToken = async () => { throw new Error("User cancelled the authorization flow"); };
+  await assert.rejects(connectGmail(), /authorization_cancelled/);
+  assert.equal(calls.some(([type]) => type === "fetch"), false);
+  assert.equal((await readSettings()).account, undefined);
+});
+
+test("handles Gmail forbidden, quota and rate limit responses without exposing API bodies", async () => {
+  await assert.rejects(getProfile("secret-token", async () => new Response("{}", { status: 403 })), (error) => error.reason === "forbidden");
+  await assert.rejects(getProfile("secret-token", async () => new Response(JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED" } }), { status: 403 })), (error) => error.reason === "quota");
+  await assert.rejects(getProfile("secret-token", async () => new Response("{}", { status: 429 })), (error) => error.reason === "rate_limited");
+});
+
+test("handles network failure and invalid Gmail profile responses", async () => {
+  await assert.rejects(getProfile("secret-token", async () => { throw new Error("offline"); }), (error) => error.reason === "network");
+  await assert.rejects(getProfile("secret-token", async () => new Response(JSON.stringify({ historyId: "h-3" }), { status: 200 })), (error) => error.reason === "invalid_response");
 });
