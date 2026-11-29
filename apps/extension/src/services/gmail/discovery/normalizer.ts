@@ -182,13 +182,21 @@ export function normalizeThreadMetadata(input: {
   const first = candidates[0];
   const latest = candidates[candidates.length - 1];
   const flags = [...new Set(candidates.flatMap(({ flags: messageFlags }) => messageFlags))].sort();
+  const outboundRecipients = new Map<string, { email: string; type: RecipientType; sentAt: string; messageId: string }>();
+  for (const candidate of candidates) {
+    for (const recipient of candidate.recipients) {
+      outboundRecipients.set(recipient.email, { ...recipient, sentAt: candidate.sentAt, messageId: candidate.messageId });
+    }
+  }
+  const allRecipients = [...outboundRecipients.values()];
+  const checkedAt: null = null;
   const conversation: DiscoveredConversation = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     threadId: input.requestedThreadId,
     accountEmail,
     senderEmail: latest.senderEmail,
     subject: latest.subject || first.subject,
-    recipients: latest.recipients,
+    recipients: allRecipients.map(({ email, type }) => ({ email, type })),
     firstSentAt: first.sentAt,
     latestSentAt: latest.sentAt,
     latestSentMessageId: latest.messageId,
@@ -205,6 +213,13 @@ export function normalizeThreadMetadata(input: {
     discoveryFlags: flags,
     replyState: "unknown",
     status: "discovered",
+    recipientReplyRecords: allRecipients.map(({ email, type, sentAt, messageId }) => ({
+      email, type, status: "unknown", latestOutboundAt: sentAt, latestInboundAt: null,
+      latestOutboundMessageId: messageId, latestInboundMessageId: null, lastCheckedAt: checkedAt, evidenceFlags: [],
+    })),
+    lastReplyCheckAt: null,
+    replyCheckStatus: "pending",
+    classificationVersion: 1,
   };
   return { conversation, warnings: [...warnings] };
 }

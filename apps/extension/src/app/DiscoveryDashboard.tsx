@@ -1,12 +1,16 @@
+import { useState } from "react";
 import { ArrowRight, Check, Clock3, Inbox, LockKeyhole, RotateCw, Settings2, X } from "lucide-react";
-import type { DiscoveredConversation, EmailDiscoveryScanState, ScanWindowDays } from "../types/discovery.ts";
+import type { ConversationReplyState, DiscoveredConversation, EmailDiscoveryScanState, EmailReplyCheckState, ScanWindowDays } from "../types/discovery.ts";
 import type { ConnectedGmailAccount } from "../types/settings.ts";
 import { getDiscoveryErrorMessage } from "../services/gmail/discovery/scan.ts";
+import { getReplyCheckErrorMessage } from "../services/gmail/replyDetection/service.ts";
 
 interface Props {
   account?: ConnectedGmailAccount;
   scanWindowDays: ScanWindowDays;
   scanState?: EmailDiscoveryScanState;
+  replyCheckState?: EmailReplyCheckState;
+  replyCheckError?: string;
   conversations: DiscoveredConversation[];
   error?: string;
   onSettings: () => void;
@@ -14,7 +18,19 @@ interface Props {
   onResume: () => void;
   onCancel: () => void;
   onRescan: () => void;
+  onCheckReplies: () => void;
+  onResumeReplyCheck: () => void;
+  onCancelReplyCheck: () => void;
+  onCheckConversation: (threadId: string) => void;
 }
+
+type ReplyFilter = "all" | ConversationReplyState | "needs_attention";
+const REPLY_FILTERS: Array<{ id: ReplyFilter; label: string }> = [
+  { id: "all", label: "All conversations" }, { id: "awaiting_reply", label: "Awaiting reply" },
+  { id: "partially_replied", label: "Partially replied" }, { id: "replied", label: "Replied" },
+  { id: "auto_reply", label: "Automated reply" }, { id: "bounced", label: "Bounced" },
+  { id: "needs_attention", label: "Needs attention" },
+];
 
 function warningTotal(state?: EmailDiscoveryScanState): number {
   return Object.values(state?.warningCounts ?? {}).reduce((sum, count) => sum + (count ?? 0), 0);
@@ -35,7 +51,37 @@ function flagLabel(flag: string): string | undefined {
   return undefined;
 }
 
-export default function DiscoveryDashboard({ account, scanWindowDays, scanState, conversations, error, onSettings, onStart, onResume, onCancel, onRescan }: Props) {
+function statusLabel(state: ConversationReplyState): string {
+  return ({ awaiting_reply: "Awaiting reply", partially_replied: "Partially replied", replied: "Replied", auto_reply: "Automated reply", bounced: "Delivery issue", unknown: "Needs attention" })[state];
+}
+
+function displayTime(value: string | null): string {
+  if (!value) return "Not available";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Not available" : date.toLocaleString();
+}
+
+function evidenceLabel(flag: string): string {
+  const labels: Record<string, string> = {
+    matched_external_sender_after_outbound: "Sender matched a tracked recipient after the latest message",
+    automated_response: "Automated reply header detected",
+    mailing_list_response: "Mailing-list header detected",
+    delivery_failure_metadata: "Delivery-failure metadata matched this message",
+    bounce_recipient_ambiguous: "Delivery notice did not identify the recipient",
+    inbound_timestamp_missing: "A matching message had no Gmail timestamp",
+    outbound_timestamp_missing: "The latest sent message had no Gmail timestamp",
+    outbound_recipient_unverified: "The latest sent recipient could not be verified",
+    outbound_metadata_incomplete: "Sent-message recipient metadata was incomplete",
+    inbound_metadata_incomplete: "Inbound sender metadata was incomplete",
+    outbound_changed_recheck: "A newer sent message needs a fresh check",
+    recipient_added_recheck: "This recipient needs an initial reply check",
+  };
+  return labels[flag] ?? "Metadata needs review";
+}
+
+export default function DiscoveryDashboard({ account, scanWindowDays, scanState, replyCheckState, replyCheckError, conversations, error, onSettings, onStart, onResume, onCancel, onRescan, onCheckReplies, onResumeReplyCheck, onCancelReplyCheck, onCheckConversation }: Props) {
+  const [replyFilter, setReplyFilter] = useState<ReplyFilter>("all");
+  const [selectedThread, setSelectedThread] = useState<string>();
   const running = scanState?.status === "running";
   const resumable = ["paused", "cancelled", "failed"].includes(scanState?.status ?? "") && scanState?.scanWindowDays === scanWindowDays;
   const hasScan = scanState?.status === "completed";
@@ -55,12 +101,33 @@ export default function DiscoveryDashboard({ account, scanWindowDays, scanState,
     {error && <div className="connection-error discovery-error" role="alert">{error}</div>}
     {!error && scanState?.status === "failed" && <div className="connection-error discovery-error" role="alert">{getDiscoveryErrorMessage(scanState.errorCode)}</div>}
 
-    {conversations.length > 0 && <section className="discovered-section" id="discovered-conversations"><div className="discovered-heading"><div><span className="screen-kicker">DISCOVERED CONVERSATIONS</span><h2>Reply check pending</h2></div>{hasScan && <button className="icon-button" aria-label="Rescan sent emails" onClick={onRescan}><RotateCw size={15}/></button>}</div><p className="pending-explanation">These conversations are not marked unanswered. Reply status has not been checked.</p><div className="conversation-list">{conversations.map((conversation) => {
-      const signals = [...new Set(conversation.discoveryFlags.map(flagLabel).filter((label): label is string => Boolean(label)))];
-      return <article className="discovered-card" key={`${conversation.accountEmail}:${conversation.threadId}`}><div className="discovered-card-top"><h3>{conversation.subject}</h3><span className="pending-pill"><Clock3 size={11}/> Reply check pending</span></div><p className="discovered-recipient">{conversation.recipients.map((recipient) => `${recipient.email}${recipient.type !== "to" ? ` (${recipient.type.toUpperCase()})` : ""}`).join(", ") || "Recipient unavailable"}</p><div className="discovered-meta"><span>Latest sent {scanDate(conversation.latestSentAt)}</span><span>Discovered {scanDate(conversation.discoveredAt)}</span></div>{conversation.senderEmail && <div className="discovered-sender">From {conversation.senderEmail}</div>}{signals.length > 0 && <div className="discovery-signals">{signals.map((signal) => <span key={signal}>{signal}</span>)}</div>}</article>;
-    })}</div></section>}
-    {!running && hasScan && conversations.length === 0 && <div className="discovery-empty-note"><Check size={13}/> No eligible sent conversations were found for this period.</div>}
-    {scanState && scanState.status !== "running" && <div className="dash-bottom"><span>Local-only metadata</span><span>Reply state: unknown</span></div>}
+    <section className="discovered-section" id="discovered-conversations"><div className="discovered-heading"><div><span className="screen-kicker">TRACKED CONVERSATIONS</span><h2>{conversations.length ? `${conversations.length} conversations` : "No tracked conversations yet."}</h2></div>{hasScan && <button className="icon-button" aria-label="Rescan sent emails" onClick={onRescan}><RotateCw size={15}/></button>}</div>
+      {conversations.length === 0 ? <div className="discovery-empty-note"><Inbox size={15}/> Scan sent emails in the section above to add real Gmail conversations here.</div> : <>
+        <div className="reply-check-toolbar"><div><b>Reply detection</b><span>{replyCheckState?.status === "completed" ? `Last check finished ${scanDate(replyCheckState.updatedAt)}.` : "Check Gmail when you want an updated status."}</span></div>
+          {replyCheckState?.status === "running" ? <button className="secondary" onClick={onCancelReplyCheck}><X size={14}/> Cancel check</button>
+            : replyCheckState && ["paused", "cancelled"].includes(replyCheckState.status) && replyCheckState.pendingThreadIds.length > 0
+              ? <button className="primary" onClick={onResumeReplyCheck}>Resume check <ArrowRight size={14}/></button>
+              : <button className="primary" disabled={account?.status !== "connected"} onClick={onCheckReplies}>Check Replies <RotateCw size={14}/></button>}
+        </div>
+        {replyCheckState?.status === "running" && <div className="reply-progress" role="status"><span>Checking {replyCheckState.threadsChecked} of {replyCheckState.threadsChecked + replyCheckState.pendingThreadIds.length} conversations</span><span>{replyCheckState.repliesDetected} with replies · {replyCheckState.partiallyReplied} partial · {replyCheckState.failedChecks} failed</span></div>}
+        {replyCheckState?.status === "completed" && <div className="reply-progress" role="status"><span>{replyCheckState.threadsChecked} conversations checked</span><span>{replyCheckState.repliesDetected} with replies · {replyCheckState.partiallyReplied} partial · {replyCheckState.failedChecks} failed</span></div>}
+        {replyCheckError && <div className="connection-error discovery-error" role="alert">{replyCheckError}</div>}
+        <div className="reply-filters" role="group" aria-label="Filter conversations by reply status">{REPLY_FILTERS.map(({ id, label }) => <button key={id} className={replyFilter === id ? "selected" : ""} onClick={() => setReplyFilter(id)}>{label}</button>)}</div>
+        <div className="conversation-list">{conversations.filter((conversation) => replyFilter === "all" || (replyFilter === "needs_attention" ? conversation.replyState === "unknown" || conversation.replyCheckStatus === "failed" : conversation.replyState === replyFilter)).map((conversation) => {
+          const signals = [...new Set(conversation.discoveryFlags.map(flagLabel).filter((label): label is string => Boolean(label)))];
+          const selected = selectedThread === conversation.threadId;
+          return <article className="discovered-card" key={`${conversation.accountEmail}:${conversation.threadId}`}><div className="discovered-card-top"><button className="conversation-subject" onClick={() => setSelectedThread(selected ? undefined : conversation.threadId)} aria-expanded={selected}>{conversation.subject}</button><span className={`reply-status-pill reply-${conversation.replyState}`}>{conversation.replyCheckStatus === "running" ? "Checking…" : conversation.replyCheckStatus === "failed" ? "Check failed" : statusLabel(conversation.replyState)}</span></div>
+            <p className="discovered-recipient">{conversation.recipients.map(({ email, type }) => `${email}${type !== "to" ? ` (${type.toUpperCase()})` : ""}`).join(", ") || "Recipient unavailable"}</p>
+            <div className="discovered-meta"><span>Latest sent {scanDate(conversation.latestSentAt)}</span><span>Last checked {scanDate(conversation.lastReplyCheckAt ?? undefined)}</span></div>
+            <div className="reply-card-actions"><button className="text-action" onClick={() => setSelectedThread(selected ? undefined : conversation.threadId)}>{selected ? "Hide details" : "View details"}</button><button className="text-action" disabled={account?.status !== "connected" || replyCheckState?.status === "running" || conversation.replyCheckStatus === "running"} onClick={() => onCheckConversation(conversation.threadId)}>Check this conversation</button></div>
+            {selected && <div className="reply-details"><h3>Recipient response status</h3>{conversation.replyCheckStatus === "failed" && <p role="alert">{getReplyCheckErrorMessage(conversation.replyCheckErrorCode)}</p>}{conversation.recipientReplyRecords.map((recipient) => <div className="recipient-reply-row" key={recipient.email}><b>{recipient.email}</b><span>{statusLabel(recipient.status === "unknown" ? "unknown" : recipient.status)}</span><small>Latest sent {displayTime(recipient.latestOutboundAt)} · latest response {displayTime(recipient.latestInboundAt)}</small>{recipient.evidenceFlags.length > 0 && <small>Evidence: {recipient.evidenceFlags.map(evidenceLabel).join("; ")}</small>}</div>)}<p>Last checked {displayTime(conversation.lastReplyCheckAt)}. Only matching external messages after that recipient’s latest sent message count as a reply. Message bodies are not shown.</p></div>}
+            {conversation.senderEmail && <div className="discovered-sender">From {conversation.senderEmail}</div>}{signals.length > 0 && <div className="discovery-signals">{signals.map((signal) => <span key={signal}>{signal}</span>)}</div>}
+          </article>;
+        })}</div>
+        {conversations.filter((conversation) => replyFilter === "all" || (replyFilter === "needs_attention" ? conversation.replyState === "unknown" || conversation.replyCheckStatus === "failed" : conversation.replyState === replyFilter)).length === 0 && <div className="discovery-empty-note">No conversations match this status.</div>}
+      </>}
+    </section>
+    {scanState && scanState.status !== "running" && <div className="dash-bottom"><span>Local-only metadata</span><span>Reply detection uses Gmail headers and internal timestamps</span></div>}
     <span className="empty-footnote discovery-footnote"><LockKeyhole size={12}/> Gmail is the source of truth. No message bodies are stored.</span>
   </main>;
 }

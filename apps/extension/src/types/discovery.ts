@@ -8,6 +8,19 @@ export interface ConversationRecipient {
   type: RecipientType;
 }
 
+export type RecipientReplyStatus = "awaiting_reply" | "replied" | "auto_reply" | "bounced" | "unknown";
+export type ConversationReplyState = "awaiting_reply" | "partially_replied" | "replied" | "auto_reply" | "bounced" | "unknown";
+
+export interface RecipientReplyRecord extends ConversationRecipient {
+  status: RecipientReplyStatus;
+  latestOutboundAt: string | null;
+  latestInboundAt: string | null;
+  latestOutboundMessageId: string | null;
+  latestInboundMessageId: string | null;
+  lastCheckedAt: string | null;
+  evidenceFlags: string[];
+}
+
 export interface OutboundMessageReference {
   gmailMessageId: string;
   messageIdHeader?: string;
@@ -17,7 +30,7 @@ export interface OutboundMessageReference {
 }
 
 export interface DiscoveredConversation {
-  schemaVersion: 1;
+  schemaVersion: 2;
   threadId: string;
   accountEmail: string;
   senderEmail: string;
@@ -31,8 +44,26 @@ export interface DiscoveredConversation {
   lastScannedAt: string;
   messageCountAtDiscovery: number;
   discoveryFlags: string[];
-  replyState: "unknown";
+  replyState: ConversationReplyState;
   status: "discovered";
+  recipientReplyRecords: RecipientReplyRecord[];
+  lastReplyCheckAt: string | null;
+  replyCheckStatus: "pending" | "running" | "completed" | "failed";
+  replyCheckErrorCode?: string;
+  classificationVersion: number;
+}
+
+export interface EmailReplyCheckState {
+  schemaVersion: 1;
+  accountEmail: string;
+  status: "idle" | "running" | "paused" | "completed" | "cancelled";
+  startedAt: string | null;
+  updatedAt: string;
+  pendingThreadIds: string[];
+  threadsChecked: number;
+  repliesDetected: number;
+  partiallyReplied: number;
+  failedChecks: number;
 }
 
 export type DiscoveryWarningCode =

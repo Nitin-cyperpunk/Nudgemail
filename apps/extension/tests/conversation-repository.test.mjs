@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
-import { countConversations, createScanState, getConversationByThreadId, getConversationsByAccount, getDiscoveryScanState, removeConversation, saveDiscoveryScanState, upsertConversations } from "../src/services/storage/conversationRepository.ts";
+import { countConversations, createScanState, getConversationByThreadId, getConversationsByAccount, getDiscoveryScanState, recoverInterruptedReplyChecks, removeConversation, saveDiscoveryScanState, saveReplyCheckState, updateConversation, upsertConversations } from "../src/services/storage/conversationRepository.ts";
 import { readSettings, saveSettings } from "../src/services/storage/settings.ts";
 
 const storage = new Map();
@@ -9,7 +9,7 @@ const savedChrome = globalThis.chrome;
 
 function record(accountEmail, threadId, updates = {}) {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     threadId,
     accountEmail,
     senderEmail: accountEmail,
@@ -25,6 +25,10 @@ function record(accountEmail, threadId, updates = {}) {
     discoveryFlags: [],
     replyState: "unknown",
     status: "discovered",
+    recipientReplyRecords: [{ email: "recipient@example.net", type: "to", status: "unknown", latestOutboundAt: "2026-01-02T10:00:00.000Z", latestInboundAt: null, latestOutboundMessageId: `message-${threadId}`, latestInboundMessageId: null, lastCheckedAt: null, evidenceFlags: [] }],
+    lastReplyCheckAt: null,
+    replyCheckStatus: "pending",
+    classificationVersion: 1,
     ...updates,
   };
 }
@@ -75,6 +79,66 @@ test("persists a resumable scan checkpoint separately from preferences", async (
   await saveDiscoveryScanState(state);
   assert.deepEqual(await getDiscoveryScanState("ME@example.com"), state);
   assert.equal((await readSettings()).preferences.initialScanDays, 30);
+});
+
+test("migrates Phase 3 records in place without losing metadata or preferences", async () => {
+  const legacy = record("me@example.com", "legacy-thread");
+  legacy.schemaVersion = 1;
+  delete legacy.recipientReplyRecords;
+  delete legacy.lastReplyCheckAt;
+  delete legacy.replyCheckStatus;
+  delete legacy.classificationVersion;
+  const key = "nudgemail.discovered.v1:me%40example.com";
+  storage.set(key, JSON.stringify({ schemaVersion: 1, accountEmail: "me@example.com", conversations: [legacy] }));
+  const [migrated] = await getConversationsByAccount("me@example.com");
+  assert.equal(migrated.schemaVersion, 2);
+  assert.equal(migrated.threadId, "legacy-thread");
+  assert.equal(migrated.replyState, "unknown");
+  assert.equal(migrated.replyCheckStatus, "pending");
+  assert.equal(migrated.recipientReplyRecords[0].email, "recipient@example.net");
+  assert.equal(JSON.parse(storage.get(key)).schemaVersion, 2);
+  assert.equal((await readSettings()).geminiApiKey, "local-key");
+});
+
+test("rescan preserves recipient history and requires a fresh check after a newer outbound", async () => {
+  const original = record("me@example.com", "history-thread");
+  original.replyState = "replied";
+  original.replyCheckStatus = "completed";
+  original.recipientReplyRecords[0].status = "replied";
+  original.recipientReplyRecords[0].latestInboundAt = "2026-01-04T10:00:00.000Z";
+  await upsertConversations("me@example.com", [original]);
+  const later = record("me@example.com", "history-thread", {
+    latestSentAt: "2026-01-05T10:00:00.000Z",
+    latestSentMessageId: "message-new",
+    recipients: [{ email: "new@example.net", type: "cc" }],
+    recipientReplyRecords: [{ email: "new@example.net", type: "cc", status: "unknown", latestOutboundAt: "2026-01-05T10:00:00.000Z", latestInboundAt: null, latestOutboundMessageId: "message-new", latestInboundMessageId: null, lastCheckedAt: null, evidenceFlags: [] }],
+    outboundMessages: [{ gmailMessageId: "message-new", sentAt: "2026-01-05T10:00:00.000Z" }],
+  });
+  await upsertConversations("me@example.com", [later]);
+  const saved = await getConversationByThreadId("me@example.com", "history-thread");
+  assert.deepEqual(saved.recipients.map(({ email }) => email).sort(), ["new@example.net", "recipient@example.net"]);
+  assert.deepEqual(saved.outboundMessages.map(({ gmailMessageId }) => gmailMessageId).sort(), ["message-history-thread", "message-new"]);
+  assert.equal(saved.replyState, "unknown");
+  assert.equal(saved.replyCheckStatus, "pending");
+  assert.equal(saved.recipientReplyRecords.find(({ email }) => email === "recipient@example.net").status, "replied");
+  assert.equal(saved.recipientReplyRecords.find(({ email }) => email === "new@example.net").status, "unknown");
+  assert.ok(saved.recipientReplyRecords.find(({ email }) => email === "new@example.net").evidenceFlags.includes("recipient_added_recheck"));
+});
+
+test("reopening after interruption pauses the run and preserves the last verified reply state", async () => {
+  const initial = record("me@example.com", "interrupted-thread");
+  await upsertConversations("me@example.com", [initial]);
+  await updateConversation("me@example.com", "interrupted-thread", {
+    replyState: "replied", replyCheckStatus: "running", lastReplyCheckAt: "2026-01-04T10:00:00.000Z",
+    recipientReplyRecords: [{ ...initial.recipientReplyRecords[0], status: "replied", latestInboundAt: "2026-01-03T10:00:00.000Z" }],
+  });
+  await saveReplyCheckState({ schemaVersion: 1, accountEmail: "me@example.com", status: "running", startedAt: "2026-01-04T11:00:00.000Z", updatedAt: "2026-01-04T11:00:00.000Z", pendingThreadIds: ["interrupted-thread"], threadsChecked: 0, repliesDetected: 0, partiallyReplied: 0, failedChecks: 0 });
+  const state = await recoverInterruptedReplyChecks("me@example.com");
+  const conversation = await getConversationByThreadId("me@example.com", "interrupted-thread");
+  assert.equal(state.status, "paused");
+  assert.equal(conversation.replyCheckStatus, "pending");
+  assert.equal(conversation.replyState, "replied");
+  assert.equal(conversation.lastReplyCheckAt, "2026-01-04T10:00:00.000Z");
 });
 
 test("surfaces local storage failures instead of silently clearing discovery data", async () => {

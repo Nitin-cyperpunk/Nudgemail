@@ -44,6 +44,7 @@ const API_ROOT = "https://gmail.googleapis.com/gmail/v1/users/me";
 export const THREAD_METADATA_HEADERS = [
   "From", "To", "Cc", "Bcc", "Subject", "Date", "Message-ID",
   "In-Reply-To", "References", "Auto-Submitted", "Precedence", "List-Id",
+  "Return-Path", "Content-Type",
 ] as const;
 const THREAD_METADATA_FIELDS = "id,messages(id,threadId,labelIds,internalDate,payload(headers))";
 
