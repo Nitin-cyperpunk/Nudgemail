@@ -17,7 +17,7 @@ Do not create the OAuth client until the extension ID is known.
 2. Enable the **Gmail API** for that project.
 3. Open **Google Auth Platform** and configure the consent screen. Set the application name to **NudgeMail**, add a support email, application home page, privacy policy URL and developer contact details.
 4. Choose the user type appropriate to the actual organization and test audience. While the app is in testing, add each tester as a test user. Testing-mode grants and refresh/token behavior may expire and the app is limited to those users.
-5. Add only `https://www.googleapis.com/auth/gmail.readonly` for this phase. This is a restricted, broad read scope: it can permit reading Gmail messages and settings throughout the mailbox. NudgeMail Phase 2 calls only the profile endpoint, but Google consent will describe the scope itself. Do not request compose, send, modify or full-mail scopes.
+5. Add only `https://www.googleapis.com/auth/gmail.readonly` for this phase. This is a restricted, broad read scope: it can permit reading Gmail messages and settings throughout the mailbox. Phase 3 uses it to search sent threads and request selected message headers and labels; it does not fetch bodies or snippets. Google consent describes the scope itself, not the narrower requests made by this version. Do not request compose, send, modify or full-mail scopes.
 
 ## 3. Create the Chrome Extension OAuth client
 
@@ -42,6 +42,6 @@ Official references:
 - [Restricted scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification)
 - [Gmail `users.getProfile` reference](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users/getProfile)
 
-## What Phase 2 does
+## What the extension does in Phases 2 and 3
 
-The extension requests authorization only after an explicit user action, calls `users/me/profile`, and stores the returned email plus local connection timestamps/status. It does not fetch messages, scan sent mail, create drafts, or send mail. Tokens remain in Chrome Identity’s cache, not extension storage. Disconnect clears the local account record and cached token; the user must also remove the Google grant at <https://myaccount.google.com/connections> to revoke it completely.
+The extension requests authorization only after an explicit user action, calls `users/me/profile`, and stores the returned email plus local connection timestamps/status. A sent-mail scan runs only after the user explicitly starts or resumes it. It requests thread IDs and selected message headers/labels with Gmail's metadata format; it does not fetch or store message bodies, snippets, or attachment contents. Discovered conversation metadata and scan checkpoints stay in account-scoped Chrome local storage. No NudgeMail server receives Gmail tokens or message metadata. The extension does not create drafts or send mail. Tokens remain in Chrome Identity’s cache, not extension storage. Disconnect clears the current local account record and cached token; stored discovery records remain on this device, and the user must also remove the Google grant at <https://myaccount.google.com/connections> to revoke it completely.

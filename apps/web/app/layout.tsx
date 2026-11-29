@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import "aos/dist/aos.css";
 import "./styles.css";
+import ScrollEffects from "./ScrollEffects";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://nudgemail.app"),
@@ -11,5 +13,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body>{children}</body></html>;
+  return <html lang="en" suppressHydrationWarning><body>{children}<ScrollEffects /></body></html>;
 }

@@ -4,7 +4,7 @@ import { countConversations, createScanState, getConversationByThreadId, getConv
 import { readSettings, saveSettings } from "../src/services/storage/settings.ts";
 
 const storage = new Map();
-const savedStorage = globalThis.localStorage;
+const savedStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
 const savedChrome = globalThis.chrome;
 
 function record(accountEmail, threadId, updates = {}) {
@@ -32,15 +32,15 @@ function record(accountEmail, threadId, updates = {}) {
 beforeEach(async () => {
   storage.clear();
   delete globalThis.chrome;
-  globalThis.localStorage = {
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: {
     getItem: (key) => storage.get(key) ?? null,
     setItem: (key, value) => storage.set(key, String(value)),
-  };
+  } });
   await saveSettings({ schemaVersion: 1, preferences: { initialScanDays: 30, reminderAfterDays: 5, scanExistingSent: false }, onboardingComplete: true, geminiApiKey: "local-key" });
 });
 
 after(() => {
-  if (savedStorage === undefined) delete globalThis.localStorage; else globalThis.localStorage = savedStorage;
+  if (savedStorage === undefined) delete globalThis.localStorage; else Object.defineProperty(globalThis, "localStorage", savedStorage);
   if (savedChrome === undefined) delete globalThis.chrome; else globalThis.chrome = savedChrome;
 });
 

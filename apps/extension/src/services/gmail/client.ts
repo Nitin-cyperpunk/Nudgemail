@@ -114,6 +114,7 @@ export function listThreads(token: string, options: {
   if (options.pageToken) params.set("pageToken", options.pageToken);
   return fetchJson<GmailThreadListPage>(token, `${API_ROOT}/threads?${params}`, options.fetcher ?? fetch, options.signal).then((page) => {
     if (page.threads !== undefined && !Array.isArray(page.threads)) throw new GmailApiError(200, "invalid_response");
+    if (page.threads?.some((thread) => !thread || typeof thread.id !== "string" || !thread.id)) throw new GmailApiError(200, "invalid_response");
     if (page.nextPageToken !== undefined && typeof page.nextPageToken !== "string") throw new GmailApiError(200, "invalid_response");
     if (page.resultSizeEstimate !== undefined && (typeof page.resultSizeEstimate !== "number" || !Number.isFinite(page.resultSizeEstimate))) throw new GmailApiError(200, "invalid_response");
     return page;
@@ -126,6 +127,7 @@ export function getThreadMetadata(token: string, threadId: string, options: { si
   const url = `${API_ROOT}/threads/${encodeURIComponent(threadId)}?${params}`;
   return fetchJson<GmailThreadMetadata>(token, url, options.fetcher ?? fetch, options.signal).then((thread) => {
     if (thread.messages !== undefined && !Array.isArray(thread.messages)) throw new GmailApiError(200, "invalid_response");
+    if (thread.messages?.some((message) => !message || typeof message.id !== "string" || !message.id || !Array.isArray(message.labelIds))) throw new GmailApiError(200, "invalid_response");
     return thread;
   });
 }

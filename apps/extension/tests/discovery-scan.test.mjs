@@ -7,7 +7,7 @@ import { getDiscoveryScanState, getConversationsByAccount, saveDiscoveryScanStat
 const ACCOUNT = "me@example.com";
 const NOW = new Date("2026-01-31T00:00:00.000Z");
 const local = new Map();
-const savedStorage = globalThis.localStorage;
+const savedStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
 
 function thread(id, sentAt = "2026-01-10T10:00:00.000Z") {
   return {
@@ -30,12 +30,12 @@ function thread(id, sentAt = "2026-01-10T10:00:00.000Z") {
 
 beforeEach(() => {
   local.clear();
-  globalThis.localStorage = { getItem: (key) => local.get(key) ?? null, setItem: (key, value) => local.set(key, String(value)) };
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: { getItem: (key) => local.get(key) ?? null, setItem: (key, value) => local.set(key, String(value)) } });
   delete globalThis.chrome;
 });
 
 after(() => {
-  if (savedStorage === undefined) delete globalThis.localStorage; else globalThis.localStorage = savedStorage;
+  if (savedStorage === undefined) delete globalThis.localStorage; else Object.defineProperty(globalThis, "localStorage", savedStorage);
 });
 
 test("paginates, deduplicates IDs, saves metadata-only conversations, and completes", async () => {

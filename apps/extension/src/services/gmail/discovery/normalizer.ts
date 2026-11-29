@@ -133,7 +133,8 @@ export function normalizeThreadMetadata(input: {
 
   let sentMessageCount = 0;
   for (const message of messages) {
-    if (!message || !Array.isArray(message.labelIds) || !message.labelIds.includes("SENT")) continue;
+    if (!message || !Array.isArray(message.labelIds)) { warnings.add("invalid_thread_metadata"); continue; }
+    if (!message.labelIds.includes("SENT")) continue;
     sentMessageCount++;
     if (typeof message.id !== "string" || !message.id) { warnings.add("invalid_thread_metadata"); continue; }
     const headers = message.payload?.headers;

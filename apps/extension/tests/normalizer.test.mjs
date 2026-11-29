@@ -82,7 +82,7 @@ test("keeps mailing-list, automated, bulk and no-reply signals as flags rather t
   });
   const result = normalize([sent]);
   assert.ok(result.conversation);
-  assert.deepEqual(result.conversation.discoveryFlags, ["auto_submitted", "date_header_missing", "mailing_list", "no_reply_sender", "precedence_bulk"]);
+  assert.deepEqual(result.conversation.discoveryFlags, ["auto_submitted", "date_header_missing", "mailing_list", "missing_subject", "no_reply_sender", "precedence_bulk"]);
 });
 
 test("skips self-only recipients and reports a safe warning", () => {

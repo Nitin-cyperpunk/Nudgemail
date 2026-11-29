@@ -8,13 +8,13 @@ const local = new Map();
 const calls = [];
 const savedChrome = globalThis.chrome;
 const savedFetch = globalThis.fetch;
-const savedStorage = globalThis.localStorage;
+const savedStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
 const oauth = { oauth2: { client_id: "dev.apps.googleusercontent.com", scopes: ["https://www.googleapis.com/auth/gmail.readonly"] } };
 
 beforeEach(async () => {
   calls.length = 0;
   local.clear();
-  globalThis.localStorage = { getItem: (key) => local.get(key) ?? null, setItem: (key, value) => local.set(key, String(value)) };
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: { getItem: (key) => local.get(key) ?? null, setItem: (key, value) => local.set(key, String(value)) } });
   globalThis.chrome = { identity: {
     getAuthToken: async (details) => { calls.push(["token", details.interactive]); return { token: `mock-token-${calls.filter(([type]) => type === "token").length}` }; },
     removeCachedAuthToken: async ({ token }) => { calls.push(["remove", token]); },
@@ -29,7 +29,7 @@ beforeEach(async () => {
 after(() => {
   if (savedChrome === undefined) delete globalThis.chrome; else globalThis.chrome = savedChrome;
   if (savedFetch) globalThis.fetch = savedFetch;
-  if (savedStorage === undefined) delete globalThis.localStorage; else globalThis.localStorage = savedStorage;
+  if (savedStorage === undefined) delete globalThis.localStorage; else Object.defineProperty(globalThis, "localStorage", savedStorage);
 });
 
 test("connects only on invocation, verifies Gmail profile, and stores metadata but no token", async () => {
