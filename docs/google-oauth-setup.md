@@ -1,0 +1,40 @@
+# Google OAuth setup for the NudgeMail extension
+
+OAuth cannot be tested until Google Cloud credentials include the exact Chrome extension ID. This project contains no production client ID, and an unconfigured build deliberately omits `oauth2` from its generated manifest.
+
+## 1. Create the extension ID first
+
+1. Build the extension once without credentials: `pnpm --filter @nudgemail/extension build`.
+2. In Chrome, open `chrome://extensions`, enable Developer mode, and load `apps/extension/dist` as an unpacked extension.
+3. Copy the extension ID shown by Chrome. Use the same ID for all subsequent development builds. Reloading the same unpacked extension preserves its ID; a different folder/profile or a newly packed/store-installed extension may have a different ID.
+4. For a stable development ID across machines, configure a public extension key in the manifest/build process and protect the associated private key outside the source tree. Never commit a private key. Production should use the Chrome Web Store assigned ID.
+
+Do not create the OAuth client until the extension ID is known.
+
+## 2. Create a development Google Cloud project
+
+1. Create a Google Cloud project for NudgeMail development. A separate production project is recommended so test users, consent state and verification review stay distinct.
+2. Enable the **Gmail API** for that project.
+3. Open **Google Auth Platform** and configure the consent screen. Set the application name to **NudgeMail**, add a support email, application home page, privacy policy URL and developer contact details.
+4. Choose the user type appropriate to the actual organization and test audience. While the app is in testing, add each tester as a test user. Testing-mode grants and refresh/token behavior may expire and the app is limited to those users.
+5. Add only `https://www.googleapis.com/auth/gmail.readonly` for this phase. This is a restricted, broad read scope: it can permit reading Gmail messages and settings throughout the mailbox. NudgeMail Phase 2 calls only the profile endpoint, but Google consent will describe the scope itself. Do not request compose, send, modify or full-mail scopes.
+
+## 3. Create the Chrome Extension OAuth client
+
+1. In Google Auth Platform **Clients**, create an OAuth client with application type **Chrome Extension**.
+2. Paste the extension ID copied in step 1 exactly. Do not use the website URL, localhost origin, or an ID from a different build.
+3. Create the client and copy its client ID. It is a public identifier; the extension does not use or contain a client secret.
+4. Set `VITE_NUDGEMAIL_GOOGLE_OAUTH_CLIENT_ID` in `apps/extension/.env.local` (copy `.env.example`). Keep `.env.local` out of version control.
+5. Build again, reload the unpacked extension, then explicitly choose **Connect Gmail**. Verify the generated `apps/extension/dist/manifest.json` has the expected `oauth2.client_id` and only the Gmail read-only scope.
+
+An OAuth client ID cannot be repaired by changing the extension UI. If the extension ID changes, create/update the Google Cloud client for the new ID and rebuild.
+
+## Development testing vs. public launch
+
+In development, use the configured test-user list and expect Google’s unverified-app warnings or testing restrictions. A successful profile response proves the test configuration works; it does not mean Google has verified the product.
+
+Before public Chrome Web Store distribution, complete Google’s OAuth verification requirements for the requested restricted Gmail scope and the applicable security assessment, if Google determines one is required. Provide accurate homepage, privacy policy, support and consent-screen details. Do not claim verification or compliance until Google confirms it. Re-check current Google requirements before launch because they can change.
+
+## What Phase 2 does
+
+The extension requests authorization only after an explicit user action, calls `users/me/profile`, and stores the returned email plus local connection timestamps/status. It does not fetch messages, scan sent mail, create drafts, or send mail. Tokens remain in Chrome Identity’s cache, not extension storage. Disconnect clears the local account record and cached token; the user must also remove the Google grant at <https://myaccount.google.com/connections> to revoke it completely.

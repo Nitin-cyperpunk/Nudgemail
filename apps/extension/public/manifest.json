@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "NudgeMail — Follow-up companion",
+  "version": "0.1.0",
+  "description": "A thoughtful way to keep track of important email follow-ups.",
+  "action": { "default_title": "NudgeMail", "default_popup": "index.html" },
+  "permissions": ["storage", "identity"],
+  "host_permissions": ["https://gmail.googleapis.com/*"],
+  "icons": { "16": "icon-16.png", "48": "icon-48.png", "128": "icon-128.png" }
+}
