@@ -1,6 +1,6 @@
 # NudgeMail
 
-NudgeMail is a local-first follow-up assistant concept. Phase 1 provides a public website and a Chrome extension onboarding foundation. Gmail OAuth, Gmail API access, reply detection, reminders, Gemini calls, and sending are not implemented.
+NudgeMail is a local-first follow-up assistant. The website explains the product, and the Manifest V3 extension provides onboarding plus a Google OAuth connection layer. In Phase 2, a configured extension can verify Gmail access by retrieving the account profile. Message discovery, reply detection, reminders, Gemini calls, drafts, and sending are not implemented.
 
 ## Structure
 
@@ -36,14 +36,16 @@ Website deployment can use the `apps/web` root in Vercel with the repository's p
 
 Run `pnpm --filter @nudgemail/extension build`, open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select `apps/extension/dist`.
 
-The extension stores preferences and an optional Gemini key in `chrome.storage.local`. It does not request OAuth scopes, connect Gmail, store email content, or call Gemini. A browser-storage fallback lets the onboarding experience run in ordinary browser previews.
+The extension stores preferences, an optional Gemini key, and minimal Gmail account metadata in `chrome.storage.local`. OAuth access tokens stay in Chrome Identity's managed token cache. Phase 2 requests only `https://www.googleapis.com/auth/gmail.readonly` and uses it to call Gmail's profile endpoint; the scope itself can read messages and settings across the mailbox. This phase does not scan or fetch messages. A browser-storage fallback lets onboarding run in ordinary browser previews.
+
+To configure Google OAuth, copy `apps/extension/.env.example` to `apps/extension/.env.local`, set `VITE_NUDGEMAIL_GOOGLE_OAUTH_CLIENT_ID`, and follow [docs/google-oauth-setup.md](docs/google-oauth-setup.md). Builds without a valid client ID still work but do not include OAuth settings in the generated manifest, and Gmail connection remains unavailable.
 
 The shared brand mark is sourced from `Assets/NudgeMail Modern Gradient Logo.png`, cropped for the website and extension icons.
 
 ## Phase 1 boundaries
 
-The website's interface sample is labeled illustrative. Policy pages describe the planned V1 architecture, not a deployed service. Google permission access is not active in this phase. Gmail OAuth, email processing, follow-up logic, actual draft insertion, AI generation, and sending are future work.
+The website's interface sample is labeled illustrative. Policy pages describe the product's current profile-only connection phase and intended local-first V1 handling. Public OAuth verification and production credentials have not been configured. Email processing, follow-up logic, actual draft insertion, AI generation, and sending remain future work.
 
 ## Suggested next phase
 
-Implement and review the Gmail OAuth consent model and least-privilege scopes first, then add a narrowly scoped Gmail client, local conversation metadata schema, reply-state transitions, and integration tests before enabling any scanning.
+Future phases should add sent-message discovery and reply detection only after reviewing the requested scope, consent experience, and local metadata. Draft permissions should be considered separately through incremental authorization.
