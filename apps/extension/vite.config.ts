@@ -24,6 +24,19 @@ export default defineConfig(({ mode }) => {
     }],
     define: { "import.meta.env.VITE_NUDGEMAIL_GOOGLE_OAUTH_CLIENT_ID": JSON.stringify(configuredClientId) },
     base: "./",
-    build: { outDir: "dist", emptyOutDir: true },
+    build: {
+      outDir: "dist",
+      emptyOutDir: true,
+      rollupOptions: {
+        input: {
+          index: path.resolve(process.cwd(), "index.html"),
+          background: path.resolve(process.cwd(), "src/background.ts"),
+        },
+        output: {
+          entryFileNames: (chunk) => chunk.name === "background" ? "background.js" : "assets/[name]-[hash].js",
+          chunkFileNames: "assets/[name]-[hash].js",
+        },
+      },
+    },
   };
 });

@@ -25,6 +25,16 @@ export interface GmailThreadMetadata {
   messages?: GmailThreadMessageMetadata[];
 }
 
+export interface GmailMimePart {
+  mimeType?: string;
+  filename?: string;
+  headers?: GmailMetadataHeader[];
+  body?: { data?: string; size?: number; attachmentId?: string };
+  parts?: GmailMimePart[];
+}
+export interface GmailFullMessage extends GmailThreadMessageMetadata { payload?: GmailMimePart; }
+export interface GmailFullThread { id?: string; messages?: GmailFullMessage[]; }
+
 export type GmailApiErrorReason = "unauthorized" | "forbidden" | "rate_limited" | "quota" | "network" | "unavailable" | "not_found" | "invalid_request" | "invalid_response";
 
 export class GmailApiError extends Error {
@@ -127,6 +137,17 @@ export function getThreadMetadata(token: string, threadId: string, options: { si
   for (const header of THREAD_METADATA_HEADERS) params.append("metadataHeaders", header);
   const url = `${API_ROOT}/threads/${encodeURIComponent(threadId)}?${params}`;
   return fetchJson<GmailThreadMetadata>(token, url, options.fetcher ?? fetch, options.signal).then((thread) => {
+    if (thread.messages !== undefined && !Array.isArray(thread.messages)) throw new GmailApiError(200, "invalid_response");
+    if (thread.messages?.some((message) => !message || typeof message.id !== "string" || !message.id || !Array.isArray(message.labelIds))) throw new GmailApiError(200, "invalid_response");
+    return thread;
+  });
+}
+
+const THREAD_FULL_FIELDS = "id,messages(id,threadId,labelIds,internalDate,payload)";
+export function getThreadFull(token: string, threadId: string, options: { signal?: AbortSignal; fetcher?: typeof fetch } = {}): Promise<GmailFullThread> {
+  const params = new URLSearchParams({ format: "full", fields: THREAD_FULL_FIELDS });
+  const url = `${API_ROOT}/threads/${encodeURIComponent(threadId)}?${params}`;
+  return fetchJson<GmailFullThread>(token, url, options.fetcher ?? fetch, options.signal).then((thread) => {
     if (thread.messages !== undefined && !Array.isArray(thread.messages)) throw new GmailApiError(200, "invalid_response");
     if (thread.messages?.some((message) => !message || typeof message.id !== "string" || !message.id || !Array.isArray(message.labelIds))) throw new GmailApiError(200, "invalid_response");
     return thread;

@@ -40,7 +40,7 @@ beforeEach(async () => {
     getItem: (key) => storage.get(key) ?? null,
     setItem: (key, value) => storage.set(key, String(value)),
   } });
-  await saveSettings({ schemaVersion: 1, preferences: { initialScanDays: 30, reminderAfterDays: 5, scanExistingSent: false }, onboardingComplete: true, geminiApiKey: "local-key" });
+  await saveSettings({ schemaVersion: 3, preferences: { initialScanDays: 30, reminderAfterDays: 5, scanExistingSent: false }, onboardingComplete: true });
 });
 
 after(() => {
@@ -69,7 +69,7 @@ test("removal affects one thread and does not change settings or another account
   assert.equal(await countConversations("other@example.com"), 1);
   const settings = await readSettings();
   assert.equal(settings.preferences.initialScanDays, 30);
-  assert.equal(settings.geminiApiKey, "local-key");
+  assert.equal(settings.geminiConfiguration.isConfigured, false);
   assert.equal(settings.onboardingComplete, true);
 });
 
@@ -97,7 +97,7 @@ test("migrates Phase 3 records in place without losing metadata or preferences",
   assert.equal(migrated.replyCheckStatus, "pending");
   assert.equal(migrated.recipientReplyRecords[0].email, "recipient@example.net");
   assert.equal(JSON.parse(storage.get(key)).schemaVersion, 2);
-  assert.equal((await readSettings()).geminiApiKey, "local-key");
+  assert.equal((await readSettings()).geminiConfiguration.isConfigured, false);
 });
 
 test("rescan preserves recipient history and requires a fresh check after a newer outbound", async () => {

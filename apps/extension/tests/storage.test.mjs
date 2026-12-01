@@ -22,25 +22,25 @@ after(() => {
 
 test("returns safe defaults when no local settings exist", async () => {
   assert.deepEqual(await readSettings(), {
-    schemaVersion: 1,
-    preferences: { initialScanDays: 30, reminderAfterDays: 5, scanExistingSent: true },
+    schemaVersion: 3,
+    preferences: { initialScanDays: 30, reminderAfterDays: 5, scanExistingSent: true, notificationsEnabled: false, quietHoursEnabled: false, quietHoursStart: "22:00", quietHoursEnd: "08:00" },
     onboardingComplete: false,
+    geminiConfiguration: { isConfigured: false, encrypted: false, savedAt: null, modelId: "gemini-4-hydrogen", adultBusinessUseConfirmed: false },
   });
 });
 
-test("persists preferences, onboarding state, and optional key locally", async () => {
+test("persists preferences and onboarding state without accepting an API key in settings", async () => {
   const initial = await readSettings();
   await saveSettings({
     ...initial,
-    preferences: { initialScanDays: 90, reminderAfterDays: 7, scanExistingSent: false },
+    preferences: { initialScanDays: 90, reminderAfterDays: 7, scanExistingSent: false, notificationsEnabled: false, quietHoursEnabled: false, quietHoursStart: "22:00", quietHoursEnd: "08:00" },
     onboardingComplete: true,
-    geminiApiKey: "local-test-key",
   });
   assert.deepEqual(await readSettings(), {
-    schemaVersion: 1,
-    preferences: { initialScanDays: 90, reminderAfterDays: 7, scanExistingSent: false },
+    schemaVersion: 3,
+    preferences: { initialScanDays: 90, reminderAfterDays: 7, scanExistingSent: false, notificationsEnabled: false, quietHoursEnabled: false, quietHoursStart: "22:00", quietHoursEnd: "08:00" },
     onboardingComplete: true,
-    geminiApiKey: "local-test-key",
+    geminiConfiguration: { isConfigured: false, encrypted: false, savedAt: null, modelId: "gemini-4-hydrogen", adultBusinessUseConfirmed: false },
   });
 });
 
@@ -53,8 +53,17 @@ test("falls back safely for corrupt or out-of-range stored values", async () => 
   }));
   const result = await readSettings();
   assert.deepEqual(result, {
-    schemaVersion: 1,
-    preferences: { initialScanDays: 30, reminderAfterDays: 5, scanExistingSent: true },
+    schemaVersion: 3,
+    preferences: { initialScanDays: 30, reminderAfterDays: 5, scanExistingSent: true, notificationsEnabled: false, quietHoursEnabled: false, quietHoursStart: "22:00", quietHoursEnd: "08:00" },
     onboardingComplete: false,
+    geminiConfiguration: { isConfigured: false, encrypted: false, savedAt: null, modelId: "gemini-4-hydrogen", adultBusinessUseConfirmed: false },
   });
+});
+
+test("removes an old key from legacy general settings instead of returning it", async () => {
+  storage.set("nudgemail.settings.v1", JSON.stringify({ geminiApiKey: "legacy-secret", onboardingComplete: true }));
+  const result = await readSettings();
+  assert.equal(result.geminiConfiguration.isConfigured, false);
+  assert.equal("geminiApiKey" in result, false);
+  assert.equal(JSON.parse(storage.get("nudgemail.settings.v1")).geminiApiKey, undefined);
 });
