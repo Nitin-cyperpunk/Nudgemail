@@ -10,7 +10,7 @@ For public distribution, verify the current Google OAuth requirements for restri
 
 ## Revalidation and threading
 
-Before enabling compose authorization and again immediately before creation, the background service verifies the connected local account, requires a completed reply check, requires a due follow-up for the selected recipient, and refreshes Gmail thread metadata. If the recipient replied or a newer outbound message is found, the operation stops and asks the user to refresh.
+Immediately before creation, the background service verifies the connected local account, requires a completed reply check, requires a due follow-up for the selected recipient, and refreshes Gmail thread metadata. If the recipient replied or a newer outbound message is found, the operation stops and asks the user to refresh.
 
 The recipient is the selected external address only. The service finds that recipient's latest relevant outbound Gmail message and requires the message to carry Gmail's `SENT` label. It then reads that message's RFC `Message-ID`, `References`, `In-Reply-To`, and `Subject` headers. Missing IDs or a subject mismatch prevents creation. The MIME reply uses the original Gmail `threadId`, exactly matching subject, `In-Reply-To` pointing to the parent RFC message ID, and a deduplicated References chain. The Gmail API requires the thread ID, RFC-compliant reply headers, and matching subject for a draft to join a thread: [Gmail thread guide](https://developers.google.com/workspace/gmail/api/guides/threads).
 
@@ -20,7 +20,7 @@ V1 creates plain-text UTF-8 MIME. Header values are checked against CRLF injecti
 
 ## Draft state and duplicates
 
-Before the network call, a versioned account-scoped local record is written with a SHA-256 operation key derived from account, thread, recipient, outbound message revision, and edited text. The body itself is never included in the record. A confirmed response stores the Gmail draft ID, message ID, thread ID, recipient, account, status, and timestamps. A definitive API rejection becomes `failed`. A timeout, network error, server error, interrupted `creating` record, or incomplete success response becomes `unknown`; the client must not retry that operation automatically. The UI instructs the user to check Gmail Drafts first. Any unknown create for the same account/thread/recipient blocks another creation, even if the text is edited, to reduce accidental duplicates.
+Before the network call, a versioned account-scoped local record is written with a SHA-256 operation key derived from account, thread, recipient, and outbound message revision. The body itself is never included in the record. A confirmed response stores the Gmail draft ID, message ID, thread ID, recipient, account, status, and timestamps. A definitive API rejection becomes `failed`. A timeout, network error, server error, interrupted `creating` record, or incomplete success response becomes `unknown`; the client must not retry that operation automatically. The UI instructs the user to check Gmail Drafts first. Any unknown create for the same account/thread/recipient blocks another creation, even if the text is edited, to reduce accidental duplicates.
 
 Draft metadata is stored under `nudgemail.gmailDrafts.v1:<account>` in `chrome.storage.local`. It does not store the email body, AI output, raw Gmail response, OAuth token, or API key. It does not delete drafts when the NudgeMail feature is disabled or the Gmail account is disconnected.
 

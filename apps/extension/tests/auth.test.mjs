@@ -170,11 +170,12 @@ test("reconnect requires an explicit interactive connect attempt and preserves p
   assert.equal(settings.account?.status, "connected");
 });
 
-test("draft access remains disabled without requesting any OAuth token or scope", async () => {
-  const { withIncrementalDraftToken } = await import("../src/services/auth/gmailCompose.ts");
-  await assert.rejects(withIncrementalDraftToken(async () => true, true), /gmail_compose_scope_not_requested/);
-  assert.equal(calls.some(([type]) => type === "token"), false);
-  assert.equal(calls.some(([type]) => type === "fetch"), false);
+test("incremental draft authorization requests read and compose scopes only on explicit invocation", async () => {
+  const { withIncrementalDraftToken } = await import("../src/services/auth/incrementalDraftOAuth.ts");
+  const requested = [];
+  globalThis.chrome.identity.getAuthToken = async (details) => { requested.push(details); return { token: "draft-token", grantedScopes: details.scopes }; };
+  assert.equal(await withIncrementalDraftToken(async (token) => token, true), "draft-token");
+  assert.deepEqual(requested, [{ interactive: true, scopes: ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose"] }]);
 });
 
 test("handles Gmail forbidden, quota and rate limit responses without exposing API bodies", async () => {

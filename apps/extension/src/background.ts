@@ -129,6 +129,8 @@ function gmailDraftError(error: unknown): string {
   if (code === "draft_reply_status_unknown") return "The latest reply status could not be verified. Check replies and try again.";
   if (code === "draft_recipient_not_eligible") return "This recipient is not eligible for a draft. Check the follow-up and reply status.";
   if (code === "draft_recipient_replied") return "This recipient has replied. No draft was created; refresh the conversation first.";
+  if (code === "draft_recipient_auto_reply") return "This recipient sent an automated reply. NudgeMail paused the follow-up; no draft was created.";
+  if (code === "draft_recipient_bounced") return "Gmail reported a delivery failure for this recipient. No draft was created.";
   if (code === "draft_conversation_changed") return "A newer message was sent or the conversation changed. Refresh it and review your draft again.";
   if (code === "draft_follow_up_not_due") return "This recipient does not currently have a due follow-up.";
   if (code === "draft_threading_metadata_missing") return "NudgeMail could not confidently attach this draft to the original Gmail conversation.";

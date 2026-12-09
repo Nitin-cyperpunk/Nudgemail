@@ -157,10 +157,13 @@ export function getThreadFull(token: string, threadId: string, options: { signal
 
 export function createDraft(token: string, input: { threadId: string; raw: string }, fetcher: typeof fetch = fetch): Promise<GmailDraftResponse> {
   const url = `${API_ROOT}/drafts?fields=id,message(id,threadId)`;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20_000);
   return fetcher(url, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json" },
     body: JSON.stringify({ message: { threadId: input.threadId, raw: input.raw } }),
+    signal: controller.signal,
   }).then(async (response) => {
     if (!response.ok) return throwApiError(response);
     try {
@@ -171,5 +174,5 @@ export function createDraft(token: string, input: { threadId: string; raw: strin
   }).catch((error: unknown) => {
     if (error instanceof GmailApiError) throw error;
     throw new GmailApiError(0, "network");
-  });
+  }).finally(() => clearTimeout(timeout));
 }

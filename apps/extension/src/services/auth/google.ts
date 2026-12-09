@@ -1,6 +1,7 @@
 import type { ConnectedGmailAccount, LocalSettings } from "../../types/settings.ts";
 import { GmailApiError, getProfile, type GmailProfile } from "../gmail/client.ts";
 import { readSettings, saveSettings, updateAccount } from "../storage/settings.ts";
+import { clearCachedIncrementalDraftToken } from "./incrementalDraftOAuth.ts";
 
 type TokenResult = chrome.identity.GetAuthTokenResult;
 type IdentityApi = {
@@ -134,11 +135,6 @@ export async function withGmailToken<T>(request: (token: string) => Promise<T>, 
   }
 }
 
-export async function withGmailComposeToken<T>(request: (token: string) => Promise<T>, interactive: boolean): Promise<T> {
-  void request;
-  void interactive;
-  throw new Error("gmail_compose_scope_not_requested");
-}
 
 export async function connectGmail(): Promise<ConnectedGmailAccount> {
   let profile: GmailProfile;
@@ -175,6 +171,7 @@ export async function disconnectGmail(): Promise<void> {
     const token = (await identity.getAuthToken({ interactive: false })).token;
     if (token) await identity.removeCachedAuthToken({ token });
   } catch { /* Clearing local state still succeeds if Chrome has no cached read-only token. */ }
+  await clearCachedIncrementalDraftToken();
   settings = { ...settings };
   delete settings.account;
   await saveSettings(settings);
@@ -189,7 +186,6 @@ export function getConnectionMessage(error: unknown): string {
     case "authorization_required":
     case "authorization_failed": return "NudgeMail could not get Gmail access. Reconnect and try again.";
     case "gmail_scope_not_granted": return "Google authorization did not include Gmail read access. Remove NudgeMail from your Google Account connections, then reconnect and approve Gmail read-only.";
-    case "gmail_compose_scope_not_requested": return "Creating Gmail drafts is not enabled in this build; no draft permissions were requested.";
     case "extension_context_unavailable": return "The extension was reloaded. Close and reopen it, then try again.";
   }
   if (error instanceof GmailApiError) {
