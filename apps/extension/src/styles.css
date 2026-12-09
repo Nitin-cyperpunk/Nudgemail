@@ -207,6 +207,7 @@ body{font-size:14px;background:#f8f7f4;color:#25251f}
 .key-field:focus-within,.setting-select:focus-within{border-color:#8d83df;box-shadow:0 0 0 3px #6558d31c}
 
 .ai-settings{padding-top:22px}
+.settings-done{min-height:44px;height:44px;margin:8px 0 4px;font-size:14px;font-weight:600;}
 .ai-privacy-card{display:flex;gap:11px;align-items:flex-start;padding:13px;border:1px solid #e2e0d9;background:#f4f3ee;border-radius:12px;margin:10px 0;color:#6558d3}
 .ai-privacy-card>svg{flex:none;margin-top:2px}
 .ai-privacy-card p{margin:0;color:#666860;font-size:12px;line-height:1.6}
@@ -399,3 +400,6 @@ body{font-size:14px;background:#f8f7f4;color:#25251f}
   .follow-up-closed,.follow-up-resolved{background:#273426;color:#b4d5a7}
   .follow-up-paused{background:#293238;color:#c0d4df}
 }
+
+/* Give completion summary values consistent inset from the card edges. */
+.summary-list>div{padding-inline:14px}

@@ -1,7 +1,6 @@
 import type { ConnectedGmailAccount, LocalSettings } from "../../types/settings.ts";
 import { GmailApiError, getProfile, type GmailProfile } from "../gmail/client.ts";
 import { readSettings, saveSettings, updateAccount } from "../storage/settings.ts";
-import { clearCachedIncrementalDraftToken } from "./incrementalDraftOAuth.ts";
 
 type TokenResult = chrome.identity.GetAuthTokenResult;
 type IdentityApi = {
@@ -171,7 +170,6 @@ export async function disconnectGmail(): Promise<void> {
     const token = (await identity.getAuthToken({ interactive: false })).token;
     if (token) await identity.removeCachedAuthToken({ token });
   } catch { /* Clearing local state still succeeds if Chrome has no cached read-only token. */ }
-  await clearCachedIncrementalDraftToken();
   settings = { ...settings };
   delete settings.account;
   await saveSettings(settings);

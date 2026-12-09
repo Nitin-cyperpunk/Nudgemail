@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Analytics } from "@vercel/analytics/react";
 import "aos/dist/aos.css";
 import "./styles.css";
 import ScrollEffects from "./ScrollEffects";
@@ -13,5 +14,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en" suppressHydrationWarning><body>{children}<ScrollEffects /></body></html>;
+  return <html lang="en" suppressHydrationWarning><body>{children}<ScrollEffects /><Analytics framework="next" /></body></html>;
 }
