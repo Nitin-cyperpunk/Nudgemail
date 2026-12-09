@@ -34,6 +34,7 @@ export interface GmailMimePart {
 }
 export interface GmailFullMessage extends GmailThreadMessageMetadata { payload?: GmailMimePart; }
 export interface GmailFullThread { id?: string; messages?: GmailFullMessage[]; }
+export interface GmailDraftResponse { id?: string; message?: { id?: string; threadId?: string }; }
 
 export type GmailApiErrorReason = "unauthorized" | "forbidden" | "rate_limited" | "quota" | "network" | "unavailable" | "not_found" | "invalid_request" | "invalid_response";
 
@@ -151,5 +152,24 @@ export function getThreadFull(token: string, threadId: string, options: { signal
     if (thread.messages !== undefined && !Array.isArray(thread.messages)) throw new GmailApiError(200, "invalid_response");
     if (thread.messages?.some((message) => !message || typeof message.id !== "string" || !message.id || !Array.isArray(message.labelIds))) throw new GmailApiError(200, "invalid_response");
     return thread;
+  });
+}
+
+export function createDraft(token: string, input: { threadId: string; raw: string }, fetcher: typeof fetch = fetch): Promise<GmailDraftResponse> {
+  const url = `${API_ROOT}/drafts?fields=id,message(id,threadId)`;
+  return fetcher(url, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ message: { threadId: input.threadId, raw: input.raw } }),
+  }).then(async (response) => {
+    if (!response.ok) return throwApiError(response);
+    try {
+      const value: unknown = await response.json();
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid_response");
+      return value as GmailDraftResponse;
+    } catch { throw new GmailApiError(response.status, "invalid_response"); }
+  }).catch((error: unknown) => {
+    if (error instanceof GmailApiError) throw error;
+    throw new GmailApiError(0, "network");
   });
 }

@@ -28,12 +28,3 @@ export async function getGeminiKeyAvailability(): Promise<{ configured: boolean;
   return { configured: remembered || sessionOnly, remembered };
 }
 
-// Only the trusted background provider imports this function; keys never cross runtime messages.
-export async function getGeminiKeyForProvider(): Promise<string> {
-  const { local, session } = areas();
-  const temporary = await session.get([GEMINI_SESSION_SECRET_KEY]);
-  if (typeof temporary[GEMINI_SESSION_SECRET_KEY] === "string" && temporary[GEMINI_SESSION_SECRET_KEY]) return temporary[GEMINI_SESSION_SECRET_KEY] as string;
-  const saved = await local.get([GEMINI_SECRET_KEY]);
-  if (typeof saved[GEMINI_SECRET_KEY] === "string" && saved[GEMINI_SECRET_KEY]) return saved[GEMINI_SECRET_KEY] as string;
-  throw new Error("ai_key_missing");
-}

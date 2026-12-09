@@ -1,0 +1,82 @@
+[
+  {
+    "name": "connects only on invocation, verifies Gmail profile, and stores metadata but no token",
+    "ok": true
+  },
+  {
+    "name": "removes a 401 token and retries acquisition and profile once",
+    "ok": true
+  },
+  {
+    "name": "does not open interactive consent during a cached-profile check",
+    "ok": true
+  },
+  {
+    "name": "disconnect clears local account metadata and cached token, preserving preferences",
+    "ok": true
+  },
+  {
+    "name": "missing OAuth configuration fails before requesting a token",
+    "ok": true
+  },
+  {
+    "name": "refuses an OAuth manifest that contains extra Gmail scopes",
+    "ok": true
+  },
+  {
+    "name": "maps a cancelled Google authorization to a readable cancellation",
+    "ok": true
+  },
+  {
+    "name": "accepts the exact granted Gmail read-only scope and does not override manifest scopes",
+    "ok": true
+  },
+  {
+    "name": "continues to Gmail profile verification when grantedScopes is unavailable",
+    "ok": true
+  },
+  {
+    "name": "does not accept a missing token as Gmail access",
+    "ok": true
+  },
+  {
+    "name": "rejects present grantedScopes that omit gmail.readonly",
+    "ok": true
+  },
+  {
+    "name": "reports Gmail profile 401 and only retries after invalidating that token",
+    "ok": true
+  },
+  {
+    "name": "reports insufficient-scope 403 without calling it a missing token",
+    "ok": true
+  },
+  {
+    "name": "recognizes Gmail API disabled, 404, and rate limit conditions",
+    "ok": true
+  },
+  {
+    "name": "reports network failure without exposing a token or personal data",
+    "ok": true
+  },
+  {
+    "name": "reconnect requires an explicit interactive connect attempt and preserves preferences",
+    "ok": true
+  },
+  {
+    "name": "draft access requests read and compose scopes only after explicit invocation",
+    "ok": true
+  },
+  {
+    "name": "handles Gmail forbidden, quota and rate limit responses without exposing API bodies",
+    "ok": true
+  },
+  {
+    "name": "explains common Gmail 403 causes without exposing raw API details",
+    "ok": true
+  },
+  {
+    "name": "handles network failure and invalid Gmail profile responses",
+    "ok": true
+  }
+]

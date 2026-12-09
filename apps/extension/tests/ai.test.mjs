@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { prepareGeminiContext } from "../src/services/ai/context.ts";
 import { requestGemini, testGeminiKey } from "../src/services/ai/provider.ts";
-import { getGeminiKeyAvailability, getGeminiKeyForProvider, removeGeminiKey, saveGeminiKey } from "../src/services/ai/secretStore.ts";
+import { getGeminiKeyAvailability, removeGeminiKey, saveGeminiKey } from "../src/services/ai/secretStore.ts";
+import { getGeminiKeyForProvider } from "../src/services/ai/providerSecret.ts";
 import { buildFollowUpPrompt } from "../src/services/ai/prompt.ts";
 
 const store = () => {

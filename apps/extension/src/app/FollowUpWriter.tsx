@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, Copy, RotateCw, Sparkles, X } from "lucide-react";
-import { sendAIRequest } from "../services/ai/messaging.ts";
+import { ArrowLeft, Check, Copy, RotateCw, Sparkles, X, Mail } from "lucide-react";
+import { sendAIRequest, sendGmailDraftRequest } from "../services/ai/messaging.ts";
 import type { AIBackgroundRequest, GeminiDraftOptions, PreparedGeminiContext } from "../types/ai.ts";
 import type { LocalSettings } from "../types/settings.ts";
+import type { GmailDraftRecord } from "../types/gmailDraft.ts";
 
 const REQUEST_PREFIX = "ai-";
 export default function FollowUpWriter({ threadId, recipientEmail, settings, onBack }: { threadId: string; recipientEmail: string; settings: LocalSettings; onBack: () => void }) {
@@ -18,6 +19,8 @@ export default function FollowUpWriter({ threadId, recipientEmail, settings, onB
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [copyState, setCopyState] = useState(false);
+  const [draftFlow, setDraftFlow] = useState<"idle" | "permission" | "confirm" | "creating" | "created">("idle");
+  const [gmailDraft, setGmailDraft] = useState<GmailDraftRecord>();
   const activeRequest = useRef<string | undefined>(undefined);
   const hasSelectedOutbound = Boolean(context?.messages.some((message) => message.direction === "sent" && included.includes(message.id)));
 
@@ -45,6 +48,37 @@ export default function FollowUpWriter({ threadId, recipientEmail, settings, onB
     finally { activeRequest.current = undefined; setBusy(false); }
   }
   function cancel() { if (activeRequest.current) void chrome.runtime.sendMessage({ type: "nudgemail.ai.cancel", requestId: activeRequest.current }).catch(() => undefined); onBack(); }
+  function startGmailDraft() {
+    if (!draft.trim() || !context?.latestOutboundMessageId) { setError("A message and verified outbound thread reference are required."); return; }
+    setError("");
+    setDraftFlow("permission");
+  }
+  async function enableGmailDraftAccess() {
+    if (!settings.account || !context?.latestOutboundMessageId) return;
+    setBusy(true); setError("");
+    try {
+      await sendGmailDraftRequest<boolean>({
+        type: "nudgemail.gmailDraft.authorize", requestId: `draft-${crypto.randomUUID()}`,
+        accountEmail: settings.account.emailAddress, threadId, recipientEmail,
+        expectedOutboundMessageId: context.latestOutboundMessageId,
+      });
+      setDraftFlow("confirm");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Gmail draft access could not be enabled."); }
+    finally { setBusy(false); }
+  }
+  async function createGmailDraft() {
+    if (!settings.account || !context?.latestOutboundMessageId || !draft.trim() || busy) return;
+    setDraftFlow("creating"); setBusy(true); setError("");
+    try {
+      const record = await sendGmailDraftRequest<GmailDraftRecord>({
+        type: "nudgemail.gmailDraft.create", requestId: `draft-${crypto.randomUUID()}`,
+        accountEmail: settings.account.emailAddress, threadId, recipientEmail,
+        expectedOutboundMessageId: context.latestOutboundMessageId, body: draft,
+      });
+      setGmailDraft(record); setDraftFlow("created");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Gmail draft creation could not be confirmed."); setDraftFlow("idle"); }
+    finally { setBusy(false); }
+  }
   if (busy && !context && !error) return <main className="ai-writer"><button className="back-button" onClick={cancel}><ArrowLeft size={16}/> Back</button><h1>Preparing selected context…</h1><p>Gmail content is being prepared locally for review. No content has been sent to Gemini.</p><div className="ai-progress" role="status">Loading message text from Gmail</div></main>;
   return <main className="ai-writer">
     <button className="back-button" onClick={cancel}><ArrowLeft size={16}/> Back to conversations</button>
@@ -67,6 +101,13 @@ export default function FollowUpWriter({ threadId, recipientEmail, settings, onB
       <div className="ai-writer-actions"><button className="primary" disabled={busy || !consent || !included.length || !hasSelectedOutbound || !settings.geminiConfiguration.isConfigured || !settings.geminiConfiguration.adultBusinessUseConfirmed} onClick={() => void generate()}>{busy ? "Generating…" : "Share with Gemini & Generate"}</button><button className="secondary" onClick={cancel}>{busy ? "Cancel generation" : "Cancel"}</button></div>
       <p className="ai-disclaimer">Only this button transmits the checked message text. NudgeMail does not store the email text. Generated drafts are not saved to Gmail and are never sent.</p>
     </>}
-    {draft && <section className="ai-draft-editor"><label htmlFor="ai-draft">Editable email body</label><textarea id="ai-draft" value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={8000}/><div className="ai-writer-actions"><button className="secondary" onClick={() => { if (window.confirm("Regenerate and replace the current unsaved draft?")) { setDraft(""); setStatus(""); setConsent(true); } }}>Regenerate</button><button className="secondary" onClick={() => { void navigator.clipboard.writeText(draft).then(() => { setCopyState(true); window.setTimeout(() => setCopyState(false), 2200); }).catch(() => setError("Clipboard access was not available. Select and copy the text manually.")); }}>{copyState ? <Check size={16}/> : <Copy size={16}/>} {copyState ? "Copied" : "Copy"}</button><button className="text-action" onClick={() => { setDraft(""); setContext(undefined); setStatus(""); setConsent(false); onBack(); }}><X size={16}/> Discard</button></div>{status && <p role="status" className="ai-result-message">{status}</p>}<p className="ai-disclaimer">Review for accuracy and tone. This text exists only in this editing session. No Gmail draft was created and no email was sent.</p></section>}
+    {draft && <section className="ai-draft-editor"><label htmlFor="ai-draft">Editable email body</label><textarea id="ai-draft" value={draft} onChange={(event) => { setDraft(event.target.value); setDraftFlow("idle"); setGmailDraft(undefined); }} maxLength={8000}/><div className="ai-writer-actions"><button className="secondary" onClick={() => { if (window.confirm("Regenerate and replace the current unsaved draft?")) { setDraft(""); setStatus(""); setConsent(true); setDraftFlow("idle"); setGmailDraft(undefined); } }}>Regenerate</button><button className="secondary" onClick={() => { void navigator.clipboard.writeText(draft).then(() => { setCopyState(true); window.setTimeout(() => setCopyState(false), 2200); }).catch(() => setError("Clipboard access was not available. Select and copy the text manually.")); }}>{copyState ? <Check size={16}/> : <Copy size={16}/>} {copyState ? "Copied" : "Copy"}</button><button className="text-action" onClick={() => { setDraft(""); setContext(undefined); setStatus(""); setConsent(false); setDraftFlow("idle"); setGmailDraft(undefined); onBack(); }}><X size={16}/> Discard</button></div>{status && <p role="status" className="ai-result-message">{status}</p>}
+      <div className="gmail-draft-notice"><b>Manual sending only</b><span>NudgeMail can save a draft. It will never send the email. Review and send it yourself in Gmail.</span></div>
+      {draftFlow === "idle" && <button className="primary full" disabled={busy || !context?.latestOutboundMessageId} onClick={startGmailDraft}>Create Gmail Draft</button>}
+      {draftFlow === "permission" && <div className="gmail-draft-panel"><h2>Allow NudgeMail to create drafts in your Gmail account.</h2><p>Google's Gmail compose permission allows draft management and sending access. NudgeMail uses it only to create drafts. It does not automatically send emails.</p><button className="primary full" disabled={busy} onClick={() => void enableGmailDraftAccess()}>{busy ? "Opening Google authorization…" : "Enable Gmail Draft Access"}</button><button className="secondary full" onClick={() => setDraftFlow("idle")}>Cancel</button></div>}
+      {draftFlow === "confirm" && <div className="gmail-draft-panel"><h2>Create a draft in Gmail?</h2><div><b>To:</b> {recipientEmail}<br/><b>Subject:</b> {context?.subject || "(no subject)"}<br/><b>Conversation:</b> {threadId.slice(0, 12)}…</div><pre>{draft}</pre><p>The draft will be saved to the original Gmail conversation. NudgeMail will not send it.</p><button className="primary full" disabled={busy} onClick={() => void createGmailDraft()}>Create Gmail Draft</button><button className="secondary full" onClick={() => setDraftFlow("idle")}>Continue Editing</button></div>}
+      {draftFlow === "creating" && <div className="gmail-draft-panel" role="status"><Mail size={18}/><b>Creating your Gmail draft…</b><span>Keep this window open while Gmail confirms it was saved.</span></div>}
+      {draftFlow === "created" && gmailDraft && <div className="gmail-draft-success" role="status"><b><Check size={15}/> Draft created</b><span>Your draft has been saved in Gmail.</span><span>To: {gmailDraft.recipientEmail}</span><span>Subject: {context?.subject || "(no subject)"}</span><span>Saved {gmailDraft.createdAt ? new Date(gmailDraft.createdAt).toLocaleString() : "just now"}</span><button className="primary full" onClick={() => void sendGmailDraftRequest<boolean>({ type: "nudgemail.gmailDraft.open", requestId: `draft-${crypto.randomUUID()}` }).catch((reason) => setError(reason instanceof Error ? reason.message : "Gmail could not be opened."))}>Open Gmail Drafts</button></div>}
+      <p className="ai-disclaimer">Review for accuracy and tone. Your email content is not saved in NudgeMail storage. Gmail draft creation requires explicit confirmation, and no email is sent.</p></section>}
   </main>;
 }

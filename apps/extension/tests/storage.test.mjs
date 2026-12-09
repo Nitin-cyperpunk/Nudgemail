@@ -22,9 +22,10 @@ after(() => {
 
 test("returns safe defaults when no local settings exist", async () => {
   assert.deepEqual(await readSettings(), {
-    schemaVersion: 3,
+    schemaVersion: 4,
     preferences: { initialScanDays: 30, reminderAfterDays: 5, scanExistingSent: true, notificationsEnabled: false, quietHoursEnabled: false, quietHoursStart: "22:00", quietHoursEnd: "08:00" },
     onboardingComplete: false,
+    gmailDraftsEnabled: false,
     geminiConfiguration: { isConfigured: false, encrypted: false, savedAt: null, modelId: "gemini-4-hydrogen", adultBusinessUseConfirmed: false },
   });
 });
@@ -37,9 +38,10 @@ test("persists preferences and onboarding state without accepting an API key in 
     onboardingComplete: true,
   });
   assert.deepEqual(await readSettings(), {
-    schemaVersion: 3,
+    schemaVersion: 4,
     preferences: { initialScanDays: 90, reminderAfterDays: 7, scanExistingSent: false, notificationsEnabled: false, quietHoursEnabled: false, quietHoursStart: "22:00", quietHoursEnd: "08:00" },
     onboardingComplete: true,
+    gmailDraftsEnabled: false,
     geminiConfiguration: { isConfigured: false, encrypted: false, savedAt: null, modelId: "gemini-4-hydrogen", adultBusinessUseConfirmed: false },
   });
 });
@@ -53,9 +55,10 @@ test("falls back safely for corrupt or out-of-range stored values", async () => 
   }));
   const result = await readSettings();
   assert.deepEqual(result, {
-    schemaVersion: 3,
+    schemaVersion: 4,
     preferences: { initialScanDays: 30, reminderAfterDays: 5, scanExistingSent: true, notificationsEnabled: false, quietHoursEnabled: false, quietHoursStart: "22:00", quietHoursEnd: "08:00" },
     onboardingComplete: false,
+    gmailDraftsEnabled: false,
     geminiConfiguration: { isConfigured: false, encrypted: false, savedAt: null, modelId: "gemini-4-hydrogen", adultBusinessUseConfirmed: false },
   });
 });

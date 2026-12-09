@@ -17,7 +17,10 @@ export default defineConfig(({ mode }) => {
         const outputDir = options.dir ?? "dist";
         const manifestPath = path.resolve(outputDir, "manifest.json");
         const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
-        if (configuredClientId) manifest.oauth2 = { client_id: configuredClientId, scopes: ["https://www.googleapis.com/auth/gmail.readonly"] };
+        const sourceScopes = Array.isArray((manifest.oauth2 as { scopes?: unknown } | undefined)?.scopes)
+          ? (manifest.oauth2 as { scopes: unknown[] }).scopes
+          : [];
+        if (configuredClientId) manifest.oauth2 = { client_id: configuredClientId, scopes: sourceScopes };
         else delete manifest.oauth2;
         writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
       },

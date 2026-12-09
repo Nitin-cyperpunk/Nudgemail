@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { GmailApiError, getThreadMetadata, listThreads, THREAD_METADATA_HEADERS } from "../src/services/gmail/client.ts";
+import { GmailApiError, getThreadFull, getThreadMetadata, listThreads, THREAD_METADATA_HEADERS } from "../src/services/gmail/client.ts";
 
 test("lists threads with bounded pagination fields and returns the estimate", async () => {
   let request;
@@ -36,6 +36,22 @@ test("requests only selected thread metadata headers and excludes snippet and bo
   assert.doesNotMatch(fields, /snippet|body|raw|parts/);
   assert.equal(request.init.headers.Authorization, "Bearer mock-token");
   assert.equal(thread.messages[0].id, "msg-1");
+});
+
+test("fetches full MIME only for the user-requested AI context path without snippet or raw fields", async () => {
+  let request;
+  const thread = await getThreadFull("mock-token", "thread-ai", {
+    fetcher: async (url, init) => {
+      request = { url: new URL(url), init };
+      return new Response(JSON.stringify({ id: "thread-ai", messages: [{ id: "msg-1", threadId: "thread-ai", labelIds: ["SENT"], internalDate: "1700000000000", payload: { mimeType: "multipart/alternative", parts: [{ mimeType: "text/plain", body: { data: "SGVsbG8" } }] } }] }), { status: 200 });
+    },
+  });
+  assert.equal(request.url.searchParams.get("format"), "full");
+  const fields = request.url.searchParams.get("fields");
+  assert.equal(fields, "id,messages(id,threadId,labelIds,internalDate,payload)");
+  assert.doesNotMatch(fields, /snippet|raw/);
+  assert.equal(request.init.headers.Authorization, "Bearer mock-token");
+  assert.equal(thread.messages[0].payload.parts[0].body.data, "SGVsbG8");
 });
 
 test("maps Gmail HTTP failures to safe typed errors", async () => {

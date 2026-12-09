@@ -26,10 +26,11 @@ export function isValidLocalTime(value: unknown): value is string {
 }
 
 export interface LocalSettings {
-  schemaVersion: 3;
+  schemaVersion: 4;
   preferences: UserPreferences;
   onboardingComplete: boolean;
   geminiConfiguration: import("./ai.ts").GeminiConfiguration;
+  gmailDraftsEnabled: boolean;
   account?: ConnectedGmailAccount;
 }
 

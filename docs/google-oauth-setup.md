@@ -27,6 +27,22 @@ Do not create the OAuth client until the extension ID is known.
 4. Set `VITE_NUDGEMAIL_GOOGLE_OAUTH_CLIENT_ID` in `apps/extension/.env.local` (copy `.env.example`). Keep `.env.local` out of version control.
 5. Build again, reload the unpacked extension, then explicitly choose **Connect Gmail**. Verify the generated `apps/extension/dist/manifest.json` has the expected `oauth2.client_id` and only the Gmail read-only scope.
 
+## Recover an existing Gmail grant after a configuration change
+
+## Optional Gmail draft access (Phase 7)
+
+The extension manifest and initial onboarding continue to request only `gmail.readonly`. When the user explicitly chooses draft creation, Chrome Identity requests both `gmail.readonly` and `gmail.compose` and checks that both scopes were granted. Configure `gmail.compose` in the same Google Auth Platform consent configuration before testing this action; it does not belong in initial onboarding. Google classifies `gmail.compose` as a restricted scope and describes it as permission to manage drafts and send email. NudgeMail calls only `users.drafts.create` and has no send endpoint, but Google OAuth does not let this grant be restricted to drafts alone. Public launch requires Google’s applicable verification for the requested restricted Gmail scopes. During development, use test users and a separate development Cloud project. A previous grant may need to be removed before the account sees updated requested scopes.
+
+## Recover an existing Gmail grant after a configuration change
+
+1. In Google Cloud, confirm Gmail API is enabled on the same project as the Chrome Extension OAuth client, the OAuth client is bound to the current unpacked extension ID, and the consent screen includes exactly `https://www.googleapis.com/auth/gmail.readonly`. If the app is in testing, add the account as a test user.
+2. Remove the previous grant at <https://myaccount.google.com/connections> by selecting NudgeMail and removing its access.
+3. Rebuild with the configured client ID and reload the same unpacked extension from `apps/extension/dist`; keep its extension ID unchanged.
+4. Open NudgeMail, choose **Connect Gmail**, review the read-only disclosure, and explicitly continue to Google to grant access again.
+5. Connection succeeds only when Gmail's `users/me/profile` endpoint returns a valid profile. If it fails, the development diagnostics show configuration state, whether Chrome returned granted scopes, the profile result, and a sanitized error code. They never show the access token or email address.
+
+Chrome Identity may omit `grantedScopes` from its Promise result. NudgeMail treats that field as unavailable and verifies access against Gmail itself. A present list that omits `gmail.readonly` is rejected. Invalid profile tokens are removed individually from Chrome's cache and retried once non-interactively; users can initiate another authorization deliberately with **Reconnect Gmail**.
+
 An OAuth client ID cannot be repaired by changing the extension UI. If the extension ID changes, create/update the Google Cloud client for the new ID and rebuild.
 
 ## Development testing vs. public launch

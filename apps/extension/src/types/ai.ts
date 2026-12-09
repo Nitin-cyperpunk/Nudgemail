@@ -34,6 +34,7 @@ export interface PreparedGeminiContext {
   subject: string;
   messages: GeminiContextMessage[];
   snapshotHash: string;
+  latestOutboundMessageId?: string;
   truncated: boolean;
   excludedMessages: Array<{ sender: string; date: string; reason: string }>;
   warnings: string[];
@@ -54,3 +55,10 @@ export type AIBackgroundRequest =
   | { type: "nudgemail.ai.cancel"; requestId: string };
 
 export type AIBackgroundResponse<T = unknown> = { ok: true; value: T } | { ok: false; error: string };
+
+export type GmailDraftBackgroundRequest =
+  | { type: "nudgemail.gmailDraft.authorize"; requestId: string; accountEmail: string; threadId?: string; recipientEmail?: string; expectedOutboundMessageId?: string }
+  | { type: "nudgemail.gmailDraft.create"; requestId: string; accountEmail: string; threadId: string; recipientEmail: string; expectedOutboundMessageId: string; body: string }
+  | { type: "nudgemail.gmailDraft.open"; requestId: string };
+
+export type GmailDraftBackgroundResponse<T = unknown> = { ok: true; value: T } | { ok: false; error: string };

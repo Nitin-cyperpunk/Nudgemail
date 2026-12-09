@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
-import { connectGmail, disconnectGmail, getCachedGmailProfile } from "../src/services/auth/google.ts";
-import { getProfile } from "../src/services/gmail/client.ts";
+import { connectGmail, disconnectGmail, getCachedGmailProfile, getConnectionMessage, getOAuthDiagnosticReport } from "../src/services/auth/google.ts";
+import { GmailApiError, getProfile } from "../src/services/gmail/client.ts";
 import { readSettings, saveSettings } from "../src/services/storage/settings.ts";
 
 const local = new Map();
@@ -10,13 +10,15 @@ const savedChrome = globalThis.chrome;
 const savedFetch = globalThis.fetch;
 const savedStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
 const oauth = { oauth2: { client_id: "dev.apps.googleusercontent.com", scopes: ["https://www.googleapis.com/auth/gmail.readonly"] } };
+let tokenResult;
 
 beforeEach(async () => {
   calls.length = 0;
   local.clear();
+  tokenResult = { token: "mock-token-1", grantedScopes: ["https://www.googleapis.com/auth/gmail.readonly"] };
   Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: { getItem: (key) => local.get(key) ?? null, setItem: (key, value) => local.set(key, String(value)) } });
   globalThis.chrome = { identity: {
-    getAuthToken: async (details) => { calls.push(["token", details.interactive]); return { token: `mock-token-${calls.filter(([type]) => type === "token").length}` }; },
+    getAuthToken: async (details) => { calls.push(["token", details]); return tokenResult; },
     removeCachedAuthToken: async ({ token }) => { calls.push(["remove", token]); },
   }, runtime: { getManifest: () => oauth } };
   globalThis.fetch = async (url, init) => {
@@ -36,7 +38,8 @@ test("connects only on invocation, verifies Gmail profile, and stores metadata b
   assert.equal(calls.length, 0);
   const account = await connectGmail();
   assert.equal(account.emailAddress, "tester@example.com");
-  assert.deepEqual(calls.map((call) => call.slice(0, 2)), [["token", true], ["fetch", "https://gmail.googleapis.com/gmail/v1/users/me/profile"]]);
+  assert.deepEqual(calls.map((call) => call[0]), ["token", "fetch"]);
+  assert.deepEqual(calls[0][1], { interactive: true });
   assert.equal(calls[1][2], "Bearer mock-token-1");
   const settings = await readSettings();
   assert.equal(settings.account?.status, "connected");
@@ -52,13 +55,13 @@ test("removes a 401 token and retries acquisition and profile once", async () =>
   };
   await connectGmail();
   assert.equal(requests, 2);
-  assert.deepEqual(calls.filter(([type]) => type === "token").map(([, interactive]) => interactive), [true, false]);
+  assert.deepEqual(calls.filter(([type]) => type === "token").map(([, details]) => details.interactive), [true, false]);
   assert.equal(calls.filter(([type]) => type === "remove").length, 1);
 });
 
 test("does not open interactive consent during a cached-profile check", async () => {
   await getCachedGmailProfile();
-  assert.deepEqual(calls.filter(([type]) => type === "token").map(([, interactive]) => interactive), [false]);
+  assert.deepEqual(calls.filter(([type]) => type === "token").map(([, details]) => details.interactive), [false]);
 });
 
 test("disconnect clears local account metadata and cached token, preserving preferences", async () => {
@@ -89,10 +92,105 @@ test("maps a cancelled Google authorization to a readable cancellation", async (
   assert.equal((await readSettings()).account, undefined);
 });
 
+test("accepts the exact granted Gmail read-only scope and does not override manifest scopes", async () => {
+  tokenResult = { token: "scope-token", grantedScopes: ["https://www.googleapis.com/auth/gmail.readonly"] };
+  await connectGmail();
+  assert.deepEqual(calls[0], ["token", { interactive: true }]);
+  assert.equal(getOAuthDiagnosticReport().grantedScopes, "available");
+  assert.equal(getOAuthDiagnosticReport().gmailProfile, "success");
+});
+
+test("continues to Gmail profile verification when grantedScopes is unavailable", async () => {
+  tokenResult = { token: "scope-omitted-token" };
+  const account = await connectGmail();
+  assert.equal(account.status, "connected");
+  assert.equal(getOAuthDiagnosticReport().grantedScopes, "unavailable");
+  assert.equal(getOAuthDiagnosticReport().gmailProfile, "success");
+});
+
+test("does not accept a missing token as Gmail access", async () => {
+  tokenResult = {};
+  await assert.rejects(connectGmail(), /authorization_required/);
+  assert.equal(calls.some(([type]) => type === "fetch"), false);
+  assert.equal(getOAuthDiagnosticReport().token, "missing");
+  assert.equal((await readSettings()).account, undefined);
+});
+
+test("rejects present grantedScopes that omit gmail.readonly", async () => {
+  tokenResult = { token: "wrong-scope-token", grantedScopes: ["https://www.googleapis.com/auth/userinfo.email"] };
+  await assert.rejects(connectGmail(), /gmail_scope_not_granted/);
+  assert.equal(calls.some(([type]) => type === "fetch"), false);
+  assert.equal(getOAuthDiagnosticReport().grantedScopes, "missing_required_scope");
+  assert.equal((await readSettings()).account, undefined);
+});
+
+test("reports Gmail profile 401 and only retries after invalidating that token", async () => {
+  globalThis.fetch = async () => new Response("{}", { status: 401 });
+  await assert.rejects(connectGmail(), (error) => error instanceof GmailApiError && error.status === 401);
+  assert.deepEqual(calls.filter(([type]) => type === "remove").map(([, token]) => token), ["mock-token-1"]);
+  assert.equal(getOAuthDiagnosticReport().errorCode, "gmail_http_401");
+  assert.equal(getOAuthDiagnosticReport().token, "received");
+  assert.equal((await readSettings()).account, undefined);
+});
+
+test("reports insufficient-scope 403 without calling it a missing token", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: { errors: [{ reason: "insufficientPermissions" }] } }), { status: 403 });
+  await assert.rejects(connectGmail(), (error) => error instanceof GmailApiError && error.status === 403);
+  assert.match(getConnectionMessage(new GmailApiError(403, "forbidden", "insufficientPermissions")), /read permission/i);
+  assert.equal(getOAuthDiagnosticReport().errorCode, "gmail_http_403");
+  assert.equal(getOAuthDiagnosticReport().sanitizedReason, "insufficientpermissions");
+});
+
+test("recognizes Gmail API disabled, 404, and rate limit conditions", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: { errors: [{ reason: "accessNotConfigured" }] } }), { status: 403 });
+  await assert.rejects(connectGmail());
+  assert.match(getConnectionMessage(new GmailApiError(403, "forbidden", "accessNotConfigured")), /Gmail API is not enabled/i);
+  assert.match(getConnectionMessage(new GmailApiError(404, "not_found")), /404|find the Gmail profile endpoint/i);
+  assert.match(getConnectionMessage(new GmailApiError(429, "rate_limited")), /limiting/i);
+});
+
+test("reports network failure without exposing a token or personal data", async () => {
+  globalThis.fetch = async () => { throw new Error("network offline"); };
+  await assert.rejects(connectGmail());
+  const report = getOAuthDiagnosticReport();
+  assert.equal(report.errorCode, "network_error");
+  assert.equal(report.sanitizedReason, "network");
+  assert.equal(JSON.stringify(report).includes("mock-token"), false);
+  assert.equal(JSON.stringify(report).includes("tester@example.com"), false);
+});
+
+test("reconnect requires an explicit interactive connect attempt and preserves preferences", async () => {
+  globalThis.fetch = async () => new Response("{}", { status: 403 });
+  await assert.rejects(connectGmail());
+  globalThis.fetch = async () => new Response(JSON.stringify({ emailAddress: "tester@example.com", historyId: "h-2" }), { status: 200 });
+  await connectGmail();
+  assert.deepEqual(calls.filter(([type]) => type === "token").map(([, details]) => details.interactive), [true, true]);
+  const settings = await readSettings();
+  assert.equal(settings.preferences.initialScanDays, 90);
+  assert.equal(settings.account?.status, "connected");
+});
+
+test("draft access remains disabled without requesting any OAuth token or scope", async () => {
+  const { withIncrementalDraftToken } = await import("../src/services/auth/gmailCompose.ts");
+  await assert.rejects(withIncrementalDraftToken(async () => true, true), /gmail_compose_scope_not_requested/);
+  assert.equal(calls.some(([type]) => type === "token"), false);
+  assert.equal(calls.some(([type]) => type === "fetch"), false);
+});
+
 test("handles Gmail forbidden, quota and rate limit responses without exposing API bodies", async () => {
   await assert.rejects(getProfile("secret-token", async () => new Response("{}", { status: 403 })), (error) => error.reason === "forbidden");
   await assert.rejects(getProfile("secret-token", async () => new Response(JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED" } }), { status: 403 })), (error) => error.reason === "quota");
   await assert.rejects(getProfile("secret-token", async () => new Response("{}", { status: 429 })), (error) => error.reason === "rate_limited");
+});
+
+test("explains common Gmail 403 causes without exposing raw API details", () => {
+  assert.match(getConnectionMessage(new GmailApiError(403, "forbidden", "accessNotConfigured")), /Gmail API is not enabled/i);
+  assert.match(getConnectionMessage(new GmailApiError(403, "forbidden", "domainPolicy")), /Workspace administrator/i);
+  assert.match(getConnectionMessage(new GmailApiError(403, "forbidden", "insufficientPermissions")), /gmail\.readonly/i);
+  const fallback = getConnectionMessage(new GmailApiError(403, "forbidden", "PERMISSION_DENIED"));
+  assert.match(fallback, /Google denied Gmail API access \(reason: PERMISSION_DENIED\)/i);
+  const unsafeReason = getConnectionMessage(new GmailApiError(403, "forbidden", "private response: account@example.com"));
+  assert.equal(unsafeReason.includes("account@example.com"), false);
 });
 
 test("handles network failure and invalid Gmail profile responses", async () => {

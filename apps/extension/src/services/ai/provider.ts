@@ -1,6 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { AI_GENERATION_TIMEOUT_MS, AI_MODEL_ID } from "../../types/ai.ts";
-import { getGeminiKeyForProvider } from "./secretStore.ts";
+import { getGeminiKeyForProvider } from "./providerSecret.ts";
 
 export type GeminiClient = Pick<GoogleGenAI, "interactions">;
 export type GeminiClientFactory = (apiKey: string) => GeminiClient;

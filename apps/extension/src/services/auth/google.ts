@@ -2,37 +2,88 @@ import type { ConnectedGmailAccount, LocalSettings } from "../../types/settings.
 import { GmailApiError, getProfile, type GmailProfile } from "../gmail/client.ts";
 import { readSettings, saveSettings, updateAccount } from "../storage/settings.ts";
 
-type TokenResult = { token?: string };
+type TokenResult = chrome.identity.GetAuthTokenResult;
 type IdentityApi = {
   getAuthToken: (details: { interactive: boolean }) => Promise<TokenResult>;
   removeCachedAuthToken: (details: { token: string }) => Promise<void>;
 };
+export const GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
 type RuntimeApi = { getManifest: () => { oauth2?: { client_id?: string; scopes?: string[] } } };
+
+export interface OAuthDiagnosticReport {
+  oauthClientId: "configured" | "missing";
+  gmailScope: "configured" | "missing";
+  token: "received" | "missing";
+  grantedScopes: "available" | "unavailable" | "not_checked" | "missing_required_scope";
+  gmailProfile: "not_requested" | "success" | "failed";
+  errorCode?: string;
+  sanitizedReason?: string;
+}
+
+let diagnostic: OAuthDiagnosticReport = {
+  oauthClientId: "missing", gmailScope: "missing", token: "missing",
+  grantedScopes: "not_checked", gmailProfile: "not_requested",
+};
+
+export function getOAuthDiagnosticReport(): OAuthDiagnosticReport {
+  return { ...diagnostic };
+}
+
+function safeReason(value: string): string | undefined {
+  const known = ["accessnotconfigured", "servicedisabled", "insufficientpermissions", "insufficientscope", "domainpolicy", "permissiondenied", "invalidcredentials", "invalid_client", "access_denied"];
+  const match = known.find((item) => value.toLowerCase().includes(item));
+  return match;
+}
+
+function setDiagnosticError(error: unknown): void {
+  if (error instanceof GmailApiError) {
+    diagnostic = { ...diagnostic, gmailProfile: "failed", errorCode: error.status ? `gmail_http_${error.status}` : "network_error", sanitizedReason: safeReason(error.apiReason ?? "") ?? error.reason };
+    return;
+  }
+  const rawCode = error instanceof Error ? error.message : "";
+  const knownCodes = ["oauth_configuration_missing", "oauth_configuration_invalid", "authorization_cancelled", "authorization_required", "authorization_failed", "extension_context_unavailable", "gmail_scope_not_granted"];
+  const code = knownCodes.includes(rawCode) ? rawCode : "authorization_failed";
+  diagnostic = { ...diagnostic, errorCode: code, sanitizedReason: safeReason(code) };
+}
 
 function chromeApis(): { identity: IdentityApi; runtime: RuntimeApi } {
   if (typeof chrome === "undefined" || !chrome.identity?.getAuthToken) throw new Error("extension_context_unavailable");
   return { identity: chrome.identity as IdentityApi, runtime: chrome.runtime as RuntimeApi };
 }
 
-function oauthReady(runtime: RuntimeApi): boolean {
+function oauthConfiguration(runtime: RuntimeApi): { clientConfigured: boolean; scopeConfigured: boolean } {
   const config = runtime.getManifest().oauth2;
-  const readonlyScope = "https://www.googleapis.com/auth/gmail.readonly";
-  return Boolean(config?.client_id && config.client_id.endsWith(".apps.googleusercontent.com") && config.scopes?.length === 1 && config.scopes[0] === readonlyScope);
+  const clientConfigured = Boolean(config?.client_id && /^[\w-]+\.apps\.googleusercontent\.com$/.test(config.client_id));
+  const scopeConfigured = Array.isArray(config?.scopes) && config.scopes.length === 1 && config.scopes[0] === GMAIL_READONLY_SCOPE;
+  return { clientConfigured, scopeConfigured };
 }
 
 async function acquire(interactive: boolean): Promise<string> {
   const { identity, runtime } = chromeApis();
-  if (!oauthReady(runtime)) throw new Error("oauth_configuration_missing");
+  const config = oauthConfiguration(runtime);
+  diagnostic = {
+    oauthClientId: config.clientConfigured ? "configured" : "missing",
+    gmailScope: config.scopeConfigured ? "configured" : "missing",
+    token: "missing", grantedScopes: "not_checked", gmailProfile: "not_requested",
+  };
+  if (!config.clientConfigured || !config.scopeConfigured) {
+    const error = new Error("oauth_configuration_missing"); setDiagnosticError(error); throw error;
+  }
   let result: TokenResult;
   try { result = await identity.getAuthToken({ interactive }); }
   catch (error) {
     const message = error instanceof Error ? error.message.toLowerCase() : "";
-    if (message.includes("cancel") || message.includes("closed") || message.includes("denied")) throw new Error("authorization_cancelled");
-    if (message.includes("invalid") || message.includes("client")) throw new Error("oauth_configuration_invalid");
-    if (message.includes("context invalidated")) throw new Error("extension_context_unavailable");
-    throw new Error("authorization_failed");
+    if (message.includes("cancel") || message.includes("closed") || message.includes("denied")) { const failure = new Error("authorization_cancelled"); setDiagnosticError(failure); throw failure; }
+    if (message.includes("invalid") || message.includes("client")) { const failure = new Error("oauth_configuration_invalid"); setDiagnosticError(failure); throw failure; }
+    if (message.includes("context invalidated")) { const failure = new Error("extension_context_unavailable"); setDiagnosticError(failure); throw failure; }
+    const failure = new Error("authorization_failed"); setDiagnosticError(failure); throw failure;
   }
-  if (!result.token) throw new Error("authorization_required");
+  if (!result.token) { const error = new Error("authorization_required"); setDiagnosticError(error); throw error; }
+  diagnostic = { ...diagnostic, token: "received", grantedScopes: result.grantedScopes === undefined ? "unavailable" : "available" };
+  if (result.grantedScopes !== undefined && !result.grantedScopes.includes(GMAIL_READONLY_SCOPE)) {
+    diagnostic = { ...diagnostic, grantedScopes: "missing_required_scope", errorCode: "gmail_scope_not_granted", sanitizedReason: "insufficient_scope" };
+    throw new Error("gmail_scope_not_granted");
+  }
   return result.token;
 }
 
@@ -50,24 +101,52 @@ async function markAccountNeedsReconnect(): Promise<void> {
   if (settings.account) await updateAccount({ ...settings.account, status: "needs_reconnect" });
 }
 
-export async function withGmailToken<T>(request: (token: string) => Promise<T>, interactive = false): Promise<T> {
+export async function withGmailToken<T>(request: (token: string) => Promise<T>, interactive = false, isProfileRequest = false): Promise<T> {
   const { identity } = chromeApis();
   let token = await acquire(interactive);
-  try { return await request(token); }
+  try {
+    const result = await request(token);
+    diagnostic = { ...diagnostic, gmailProfile: isProfileRequest ? "success" : diagnostic.gmailProfile, errorCode: undefined, sanitizedReason: undefined };
+    return result;
+  }
   catch (error) {
+    if (isProfileRequest) setDiagnosticError(error);
     if (!(error instanceof GmailApiError) || error.status !== 401) throw error;
     await identity.removeCachedAuthToken({ token });
-    token = await acquire(false);
-    try { return await request(token); }
+    try { token = await acquire(false); }
+    catch (refreshError) {
+      if (isProfileRequest) {
+        await markAccountNeedsReconnect();
+        setDiagnosticError(refreshError);
+      }
+      throw refreshError;
+    }
+    try {
+      const result = await request(token);
+      diagnostic = { ...diagnostic, gmailProfile: isProfileRequest ? "success" : diagnostic.gmailProfile, errorCode: undefined, sanitizedReason: undefined };
+      return result;
+    }
     catch (retryError) {
+      if (isProfileRequest) setDiagnosticError(retryError);
       if (retryError instanceof GmailApiError && retryError.status === 401) await markAccountNeedsReconnect();
       throw retryError;
     }
   }
 }
 
+export async function withGmailComposeToken<T>(request: (token: string) => Promise<T>, interactive: boolean): Promise<T> {
+  void request;
+  void interactive;
+  throw new Error("gmail_compose_scope_not_requested");
+}
+
 export async function connectGmail(): Promise<ConnectedGmailAccount> {
-  const profile = await withGmailToken((token) => getProfile(token), true);
+  let profile: GmailProfile;
+  try { profile = await withGmailToken((token) => getProfile(token), true, true); }
+  catch (error) {
+    if ((error instanceof GmailApiError && [401, 403].includes(error.status)) || (error instanceof Error && error.message === "gmail_scope_not_granted")) await markAccountNeedsReconnect();
+    throw error;
+  }
   const previous = (await readSettings()).account;
   const account = toAccount(profile, previous);
   await updateAccount(account);
@@ -76,12 +155,12 @@ export async function connectGmail(): Promise<ConnectedGmailAccount> {
 
 export async function getCachedGmailProfile(): Promise<GmailProfile> {
   try {
-    const profile = await withGmailToken((token) => getProfile(token));
+    const profile = await withGmailToken((token) => getProfile(token), false, true);
     const previous = (await readSettings()).account;
     await updateAccount(toAccount(profile, previous));
     return profile;
   } catch (error) {
-    if ((error instanceof Error && ["authorization_required", "authorization_failed"].includes(error.message)) || (error instanceof GmailApiError && error.status === 401)) {
+    if ((error instanceof Error && ["authorization_required", "authorization_failed", "gmail_scope_not_granted"].includes(error.message)) || (error instanceof GmailApiError && [401, 403].includes(error.status))) {
       const settings = await readSettings();
       if (settings.account) await updateAccount({ ...settings.account, status: "needs_reconnect" });
     }
@@ -95,7 +174,7 @@ export async function disconnectGmail(): Promise<void> {
   try {
     const token = (await identity.getAuthToken({ interactive: false })).token;
     if (token) await identity.removeCachedAuthToken({ token });
-  } catch { /* Clearing local state still succeeds if Chrome has no cached token. */ }
+  } catch { /* Clearing local state still succeeds if Chrome has no cached read-only token. */ }
   settings = { ...settings };
   delete settings.account;
   await saveSettings(settings);
@@ -109,12 +188,29 @@ export function getConnectionMessage(error: unknown): string {
     case "authorization_cancelled": return "Google authorization was cancelled. You can try again when ready.";
     case "authorization_required":
     case "authorization_failed": return "NudgeMail could not get Gmail access. Reconnect and try again.";
+    case "gmail_scope_not_granted": return "Google authorization did not include Gmail read access. Remove NudgeMail from your Google Account connections, then reconnect and approve Gmail read-only.";
+    case "gmail_compose_scope_not_requested": return "Creating Gmail drafts is not enabled in this build; no draft permissions were requested.";
     case "extension_context_unavailable": return "The extension was reloaded. Close and reopen it, then try again.";
   }
   if (error instanceof GmailApiError) {
-    if (error.reason === "forbidden") return "Google did not grant Gmail read access. Check the consent screen and try again.";
+    if (error.status === 401) return "Google rejected the Gmail access token. Reconnect Gmail and approve access again.";
+    if (error.reason === "forbidden") {
+      const apiReason = error.apiReason ?? "";
+      if (/domain.?policy/i.test(apiReason)) {
+        return "Your Google Workspace administrator is blocking NudgeMail's Gmail access. Ask them to allow this app, or try an account where the administrator permits it.";
+      }
+      if (/accessnotconfigured|service.?disabled/i.test(apiReason)) {
+        return "The Gmail API is not enabled for the Google Cloud project used by this OAuth client. Enable Gmail API in that same project, wait for the change to apply, then reconnect.";
+      }
+      if (/insufficient.?permissions|insufficient.?scope/i.test(apiReason)) {
+        return "Google did not grant the Gmail read permission NudgeMail needs. Check that gmail.readonly is listed on the consent screen, remove NudgeMail's existing access in your Google Account, then reconnect and approve it.";
+      }
+      const safeReason = /^[a-z0-9_ ]{1,120}$/i.test(apiReason) ? apiReason : "";
+      return `Google denied Gmail API access${safeReason ? ` (reason: ${safeReason})` : ""}. Check that Gmail API is enabled in the OAuth client's Google Cloud project and that the account is allowed as a tester.`;
+    }
     if (error.reason === "rate_limited" || error.reason === "quota") return "Google is temporarily limiting Gmail requests. Try again later.";
     if (error.reason === "network") return "Could not reach Gmail. Check your connection and try again.";
+    if (error.status === 404) return "Google could not find the Gmail profile endpoint. Confirm Gmail API is enabled for this Google Cloud project.";
     if (error.reason === "unavailable") return "Gmail is temporarily unavailable. Try again later.";
   }
   return "Gmail could not be verified. Try again.";
