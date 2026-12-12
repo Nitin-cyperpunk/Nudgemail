@@ -1,7 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { pageMetadata } from "../../src/lib/seo";
 
-export const metadata: Metadata = { title: "Terms", description: "Product information and draft terms for NudgeMail." };
+export const metadata: Metadata = pageMetadata({
+  title: "Terms of Service",
+  description: "Draft product terms describing NudgeMail, optional Gemini writing, user control, and current availability. These terms are not final.",
+  pathname: "/terms",
+  noindex: true,
+});
 export default function TermsPage() {
   return <main className="legal-page"><Link href="/" className="legal-back">← NudgeMail</Link><span className="eyebrow">PRODUCT INFORMATION</span><h1>Terms of service.</h1>
     <p className="legal-intro">These draft terms describe the current NudgeMail product. They are not final terms for a public release.</p><p className="legal-date">PRODUCT DESIGN NOTE · DECEMBER 2026</p>

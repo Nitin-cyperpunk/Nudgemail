@@ -1,2 +1,12 @@
 import type { MetadataRoute } from "next";
-export default function robots(): MetadataRoute.Robots { return { rules: { userAgent: "*", allow: "/" }, sitemap: "https://nudgemail.app/sitemap.xml" }; }
+import { canonicalUrl, isProductionDeployment } from "../src/lib/seo";
+
+export default function robots(): MetadataRoute.Robots {
+  if (!isProductionDeployment()) {
+    return { rules: { userAgent: "*", allow: "/" } };
+  }
+  return {
+    rules: { userAgent: "*", allow: "/" },
+    sitemap: canonicalUrl("/sitemap.xml"),
+  };
+}

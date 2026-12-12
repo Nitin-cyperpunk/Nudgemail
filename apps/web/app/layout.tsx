@@ -3,16 +3,37 @@ import { Analytics } from "@vercel/analytics/react";
 import "aos/dist/aos.css";
 import "./styles.css";
 import ScrollEffects from "./ScrollEffects";
+import {
+  canonicalUrl,
+  googleSiteVerification,
+  pageMetadata,
+  robotsMetadata,
+  seoConfig,
+  websiteStructuredData,
+} from "../src/lib/seo";
+
+const verification = googleSiteVerification();
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://nudgemail.app"),
-  title: { default: "NudgeMail — Never let a conversation go cold", template: "%s — NudgeMail" },
-  description: "A thoughtful way to keep track of important emails waiting for a reply.",
-  openGraph: { title: "NudgeMail — Never let a conversation go cold", description: "Some conversations deserve a follow-up.", siteName: "NudgeMail", type: "website" },
-  twitter: { card: "summary_large_image", title: "NudgeMail", description: "Some conversations deserve a follow-up." },
-  icons: { icon: "/icon.png" },
+  ...pageMetadata({
+    title: seoConfig.homeTitle,
+    description: seoConfig.homeDescription,
+    pathname: "/",
+    absoluteTitle: true,
+  }),
+  metadataBase: seoConfig.siteUrl,
+  title: { default: seoConfig.homeTitle, template: "%s | NudgeMail" },
+  alternates: { canonical: canonicalUrl("/") },
+  robots: robotsMetadata(),
+  ...(verification ? { verification } : {}),
+  icons: {
+    icon: "/icon.png",
+    apple: [{ url: "/apple-icon", sizes: "180x180", type: "image/png" }],
+  },
 };
 
+const structuredDataJson = JSON.stringify(websiteStructuredData).replace(/</g, "\\u003c");
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en" suppressHydrationWarning><body>{children}<ScrollEffects /><Analytics framework="next" /></body></html>;
+  return <html lang="en" suppressHydrationWarning><body>{children}<ScrollEffects /><Analytics framework="next" /><script type="application/ld+json" dangerouslySetInnerHTML={{ __html: structuredDataJson }} /></body></html>;
 }

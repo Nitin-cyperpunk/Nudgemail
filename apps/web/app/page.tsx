@@ -2,6 +2,14 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, Clock3, CornerDownRight, Github, Inbox, LockKeyhole, Mail, MessageCircle, Sparkles, Star } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
+import { pageMetadata, seoConfig } from "../src/lib/seo";
+
+export const metadata = pageMetadata({
+  title: seoConfig.homeTitle,
+  description: seoConfig.homeDescription,
+  pathname: "/",
+  absoluteTitle: true,
+});
 
 function Mark({ small = false }: { small?: boolean }) {
   return <span className={`brand-mark${small ? " brand-mark-small" : ""}`} aria-hidden="true" />;
@@ -28,7 +36,7 @@ const faqs = [
 ];
 
 export default function Home() {
-  return <><Header /><main id="top"><section className="hero section-wrap"><div className="hero-copy"><div className="eyebrow hero-kicker"><span className="kicker-line" /> A little more thoughtful inbox</div><h1>Some conversations<br />deserve a <em>follow-up.</em></h1><p className="hero-intro">NudgeMail keeps track of the emails waiting for a reply, reminds you when it’s time to follow up, and helps you write the next message.</p><div className="hero-actions"><a className="button button-violet" href="#get-started">Get extension updates <ArrowRight size={16} /></a><a className="quiet-link" href="#how">See how it works <ArrowDown size={14} /></a></div><div className="hero-note"><LockKeyhole size={14} /><span>Designed to keep your inbox yours.</span></div></div><div className="hero-visual"><div className="visual-orbit orbit-a"/><div className="visual-orbit orbit-b"/><div className="visual-index"><span>01 / 04</span><span>A clearer way to follow up</span></div><ProductPreview /></div></section>
+  return <><Header /><main id="top"><section className="hero section-wrap"><div className="hero-copy"><div className="eyebrow hero-kicker"><span className="kicker-line" /> A little more thoughtful inbox</div><h1>Some conversations<br />deserve a <em>follow-up.</em></h1><p className="hero-intro">NudgeMail is a privacy-first Gmail follow-up assistant in development. It’s designed to help you track conversations waiting for replies, get timely reminders, and prepare a thoughtful next message.</p><div className="hero-actions"><a className="button button-violet" href="#get-started">Get extension updates <ArrowRight size={16} /></a><a className="quiet-link" href="#how">See how it works <ArrowDown size={14} /></a></div><div className="hero-note"><LockKeyhole size={14} /><span>Designed to keep your inbox yours.</span></div></div><div className="hero-visual"><div className="visual-orbit orbit-a"/><div className="visual-orbit orbit-b"/><div className="visual-index"><span>01 / 04</span><span>A clearer way to follow up</span></div><ProductPreview /></div></section>
 
   <section className="trust-strip" aria-label="NudgeMail principles"><div className="trust-inner"><div className="trust-item"><span className="strip-number">01 <i>FOCUSED</i></span><span className="trust-copy">Made for the emails that matter.</span></div><div className="trust-item"><span className="strip-number">02 <i>SIMPLE</i></span><span className="trust-copy">No extra account to remember.</span></div><div className="trust-item"><span className="strip-number">03 <i>YOUR CALL</i></span><span className="trust-copy">You stay in charge of every send.</span></div><div className="trust-stamp"><span className="trust-stamp-icon"><MessageCircle size={19} /></span><span><b>Less inbox noise.</b><small>More room for the reply.</small></span></div></div></section>
 

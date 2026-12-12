@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { pageMetadata } from "../../src/lib/seo";
 
-export const metadata: Metadata = { title: "Privacy", description: "How NudgeMail handles Gmail access, local conversation metadata, and optional Gemini drafting." };
+export const metadata: Metadata = pageMetadata({
+  title: "Privacy Policy",
+  description: "How NudgeMail uses Gmail access, stores local tracking details, and shares selected message text with Google Gemini after your approval.",
+  pathname: "/privacy",
+});
 
 export default function PrivacyPage() {
   return <main className="legal-page"><Link href="/" className="legal-back">← NudgeMail</Link><span className="eyebrow">THE SHORT VERSION</span><h1>Your inbox stays yours.</h1>
