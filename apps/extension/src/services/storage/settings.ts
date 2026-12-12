@@ -44,7 +44,10 @@ function parse(value: unknown, configured = false): LocalSettings {
     gmailDraftsEnabled: item.gmailDraftsEnabled === true,
     geminiConfiguration: {
       ...defaultGeminiConfiguration(),
-      isConfigured: configured || config.isConfigured === true,
+      // Secret presence is authoritative: session-only keys disappear on
+      // browser restart or extension reload, so persisted settings must not
+      // leave a stale "configured" flag behind.
+      isConfigured: configured,
       encrypted: false,
       savedAt: typeof config.savedAt === "string" ? config.savedAt : null,
       adultBusinessUseConfirmed: config.adultBusinessUseConfirmed === true,

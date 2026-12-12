@@ -151,7 +151,7 @@ beforeEach(async () => {
       isConfigured: false,
       encrypted: false,
       savedAt: null,
-      modelId: "gemini-4-hydrogen",
+      modelId: "gemini-3.8-flash",
       adultBusinessUseConfirmed: false,
     },
     account: {

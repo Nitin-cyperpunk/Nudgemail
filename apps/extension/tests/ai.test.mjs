@@ -5,6 +5,7 @@ import { requestGemini, testGeminiKey } from "../src/services/ai/provider.ts";
 import { getGeminiKeyAvailability, removeGeminiKey, saveGeminiKey } from "../src/services/ai/secretStore.ts";
 import { getGeminiKeyForProvider } from "../src/services/ai/providerSecret.ts";
 import { buildFollowUpPrompt } from "../src/services/ai/prompt.ts";
+import { AI_MODEL_ID } from "../src/types/ai.ts";
 
 const store = () => {
   const values = new Map();
@@ -68,7 +69,8 @@ test("uses Interactions API with configured model, store false, and test input w
   const factory = (key) => { assert.equal(key, "provider-test-key"); return { interactions: { create: async (request) => { calls.push(request); return { output_text: "OK" }; } } }; };
   await testGeminiKey(factory);
   assert.equal(calls[0].store, false);
-  assert.equal(calls[0].model, "gemini-4-hydrogen");
+  assert.equal(calls[0].model, AI_MODEL_ID);
+  assert.equal(AI_MODEL_ID, "gemini-3.8-flash");
   assert.equal(calls[0].input, "Reply with the single word OK.");
   assert.doesNotMatch(JSON.stringify(calls[0]), /gmail|recipient|subject|body/i);
 });

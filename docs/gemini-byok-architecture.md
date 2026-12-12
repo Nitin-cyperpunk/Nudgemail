@@ -2,11 +2,11 @@
 
 ## Current boundary
 
-AI is optional. Gmail connection, local metadata tracking, reply checks, and reminders do not need a Gemini key. Phase 6 generates editable text only: it does not create a Gmail draft, send mail, or save the generated email body in extension storage.
+AI is optional. Gmail connection, local metadata tracking, reply checks, and reminders do not need a Gemini key. The writer generates editable text in extension memory. With separate Gmail compose authorization and final user confirmation, Phase 7 can create a draft in the original Gmail thread; it never sends mail or saves the generated body in NudgeMail storage.
 
 ## Provider and model
 
-The extension uses Google's official `@google/genai` JavaScript SDK from the Manifest V3 background service worker. `services/ai/provider.ts` is the only Gemini provider. It uses the Interactions API and the single model constant `gemini-4-hydrogen`, sets `store: false`, uses bounded input/output, and avoids tools, grounding, or automatic model fallback. `store: false` does not promise zero retention or prevent all Google processing under the relevant account terms.
+The extension uses Google's official `@google/genai` JavaScript SDK from the Manifest V3 background service worker. `services/ai/provider.ts` is the only Gemini provider. It uses the Interactions API and the single model constant `gemini-3.8-flash`, sets `store: false`, uses bounded input/output, and avoids tools, grounding, or automatic model fallback. The model ID was selected from Google's current published Interactions examples; a real user key must still be used to validate access. `store: false` does not promise zero retention or prevent all Google processing under the relevant account terms.
 
 The API key is retrieved only by the provider from `services/ai/secretStore.ts`. It is never put in environment variables, Vite defines, runtime messages, logs, prompts, Gmail records, or NudgeMail services. The extension has only the host permission `https://generativelanguage.googleapis.com/*` in addition to existing Gmail access.
 

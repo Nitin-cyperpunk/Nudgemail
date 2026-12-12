@@ -1,4 +1,4 @@
-export const AI_MODEL_ID = "gemini-4-hydrogen";
+export const AI_MODEL_ID = "gemini-3.8-flash";
 export const AI_MAX_CONTEXT_CHARS = 18_000;
 export const AI_MAX_MESSAGE_CHARS = 7_000;
 export const AI_MAX_CUSTOM_INSTRUCTION_CHARS = 500;
