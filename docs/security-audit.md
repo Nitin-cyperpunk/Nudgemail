@@ -12,8 +12,8 @@ Audit date: 2026-12-12. This is a source/configuration review plus automated tes
 | Draft message storage | PASS (source/tests) | NudgeMail stores draft IDs/status/recipient/thread and operation key, not the body. Gmail itself holds the created draft. |
 | External extension hosts | PASS (source review) | `gmail.googleapis.com` for Gmail API; `generativelanguage.googleapis.com` for Gemini API. Google authorization UI/token handling uses Chrome Identity. No NudgeMail backend host or extension telemetry endpoint was found. |
 | Website analytics | PARTIAL | Website includes Vercel Web Analytics for page-view measurement, disclosed in `/privacy`. It is separate from the extension and does not receive Gmail information through the inspected code. Production network capture was not performed. |
-| Manifest permissions | PASS (source review; generated manifest pending final check) | Required: `storage`, `identity`, `alarms`; optional: `notifications`; hosts limited to Gmail and Gemini APIs. Compose is requested incrementally and is not in initial manifest scopes. |
-| Remote executable code | PASS (source review) | Extension executes bundled Vite assets. No remote script or runtime-loaded executable source was found in inspected source. Production bundle still requires final scan. |
+| Manifest permissions | PASS (source and generated manifest review) | Required: `storage`, `identity`, `alarms`; optional: `notifications`; hosts limited to Gmail and Gemini APIs. Compose is requested incrementally and is not in initial manifest scopes. |
+| Remote executable code | PASS (source and ZIP review) | Extension executes bundled Vite assets. No remote script or runtime-loaded executable source was found in source or the generated ZIP. |
 | Email sending | PASS (source/tests) | Search found only draft creation; no Gmail send endpoint or `drafts.send`/`messages.send` invocation. `gmail.compose` itself technically authorizes sending; implementation-level constraint must remain tested. |
 | Secrets in Git/bundle | PARTIAL | `.gitignore` excludes `.env*` except `.env.example`. Tracked-file filename scan showed only `.env.example`. A redacted signature scan of 13 Git commits and the final ZIP found no common Google key, OAuth token, private-key, AWS key, or client-secret signatures. No dedicated entropy-based secret scanner is installed; OAuth client ID is a public identifier, not a secret. |
 | Local data deletion | PARTIAL | Disconnect preserves tracking records and Gemini settings by design. No extension UI export/delete operation was found. Uninstall/storage removal is browser-controlled and should be explained; implement a user-initiated deletion path before launch if policy/review requires it. |
@@ -36,7 +36,7 @@ Website outbound links also include Google Gemini policy/pricing, Google Account
 - The Gmail read scope can authorize broad mailbox reading at Google’s layer even though the code requests targeted calls. `gmail.compose` technically grants draft management and sending. Neither permission can be narrowed to only the implemented API call.
 - `store: false` does not mean Google cannot process or retain data under its current API/tier terms. User-facing disclosures warn against sensitive/confidential content and link Google terms/pricing.
 - A source audit cannot prove data-flow behavior in a production Chrome profile. Capture network requests with a controlled test account before release.
-- Verify all OAuth tokens and Gemini keys are absent from Chrome logs, browser console output, crash reports, production bundles, and Git history before publishing.
+- Before publishing, inspect Chrome logs, browser console output and crash reports during live-account tests. The source/ZIP signature scans and 13-commit history scan found no common token/key patterns, but no entropy-based secret scanner is installed.
 
 ## Required next checks
 

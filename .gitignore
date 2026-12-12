@@ -1,7 +1,16 @@
 node_modules/
+.pnpm-store/
 .next/
 dist/
+build/
+coverage/
 out/
 .turbo/
-.env*
+.env
+.env.*
 !.env.example
+*.local
+*.tsbuildinfo
+*.log
+.DS_Store
+apps/extension/.oauth-auth-test-tmp/

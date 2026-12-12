@@ -21,7 +21,7 @@ Status describes evidence, not code presence. Mock-based tests support implement
 
 ## Automated checks
 
-Record exact final outcomes after the release run:
+Final verification outcomes from the release audit:
 
 - `pnpm install --frozen-lockfile`: passed after override/lockfile update.
 - `pnpm --filter @nudgemail/extension typecheck`: passed.
@@ -39,7 +39,7 @@ Record exact final outcomes after the release run:
 
 ## Verified fixes in this audit
 
-1. **PostCSS dependency advisory** — root lock resolution selected vulnerable PostCSS 8.4.31 under Next 15.5.29. Added a root PNPM override to 8.5.34, within the existing PostCSS 8 major, and will verify via refreshed frozen install/audit/build.
+1. **PostCSS dependency advisory** — root lock resolution selected vulnerable PostCSS 8.4.31 under Next 15.5.29. Added a root PNPM override to 8.5.34, within the existing PostCSS 8 major; refreshed frozen install, production dependency audit and builds passed.
 2. **Unpublished Gemini model ID** — `gemini-4-hydrogen` did not appear in Google’s current published model catalog. Changed the single centralized `AI_MODEL_ID` to `gemini-3.8-flash`, which Google currently documents in its Interactions API getting-started examples. Actual account/key access remains untested.
 3. **Stale launch messaging** — README and website terms/feature copy described Gmail draft/AI phases as future work. Updated to describe development-build capability and public-release caveats accurately.
 4. **Missing Limited Use statement** — added Google’s affirmative Chrome Web Store User Data Policy statement and linked the current policy in `/privacy`.
